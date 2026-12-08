@@ -1,0 +1,942 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+
+/* ---------------- types ---------------- */
+
+const STATUSES = [
+  "Wishlist",
+  "Applied",
+  "Screening",
+  "Interview",
+  "Offer",
+  "Rejected",
+] as const;
+
+type Status = (typeof STATUSES)[number];
+
+const JOB_TYPES = ["Remote", "Hybrid", "On-site"] as const;
+
+type JobType = (typeof JOB_TYPES)[number];
+
+interface Application {
+  id: string;
+  company: string;
+  role: string;
+  location: string;
+  jobType: JobType;
+  salary: string;
+  status: Status;
+  dateApplied: string;
+  followUpDate: string;
+  jobLink: string;
+  notes: string;
+  createdAt: number;
+  isSample?: boolean;
+}
+
+interface Draft {
+  company: string;
+  role: string;
+  location: string;
+  jobType: JobType;
+  salary: string;
+  status: Status;
+  dateApplied: string;
+  followUpDate: string;
+  jobLink: string;
+  notes: string;
+}
+
+/* ---------------- constants ---------------- */
+
+const STORAGE_KEY = "hiretrack:applications:v1";
+
+const STATUS_CLASS: Record<Status, string> = {
+  Wishlist: "badge-wishlist",
+  Applied: "badge-applied",
+  Screening: "badge-screening",
+  Interview: "badge-interview",
+  Offer: "badge-offer",
+  Rejected: "badge-rejected",
+};
+
+const SEED: Application[] = [
+  {
+    id: "seed-1",
+    company: "Northwind Labs",
+    role: "Frontend Developer",
+    location: "Remote — Worldwide",
+    jobType: "Remote",
+    salary: "$70,000 – $90,000",
+    status: "Applied",
+    dateApplied: "2026-12-05",
+    followUpDate: "2026-12-12",
+    jobLink: "https://northwindlabs.example.com/careers",
+    notes: "Recruiter reached out on LinkedIn. Asked for portfolio and GitHub links.",
+    createdAt: 1,
+    isSample: true,
+  },
+  {
+    id: "seed-2",
+    company: "Bluepeak Studio",
+    role: "Full-Stack Developer",
+    location: "Berlin, Germany",
+    jobType: "Hybrid",
+    salary: "$80,000 – $110,000",
+    status: "Interview",
+    dateApplied: "2026-12-01",
+    followUpDate: "2026-12-06",
+    jobLink: "https://bluepeak.example.com/jobs",
+    notes: "Second-round interview booked. Prepare a system-design walkthrough.",
+    createdAt: 2,
+    isSample: true,
+  },
+  {
+    id: "seed-3",
+    company: "Cloudhaven",
+    role: "Backend Developer (Node.js)",
+    location: "Remote — Europe",
+    jobType: "Remote",
+    salary: "$90,000 – $120,000",
+    status: "Screening",
+    dateApplied: "2026-12-07",
+    followUpDate: "2026-12-15",
+    jobLink: "",
+    notes: "Take-home task received — API plus tests. Due in four days.",
+    createdAt: 3,
+    isSample: true,
+  },
+];
+
+const EMPTY_DRAFT = (today: string): Draft => ({
+  company: "",
+  role: "",
+  location: "",
+  jobType: "Remote",
+  salary: "",
+  status: "Applied",
+  dateApplied: today,
+  followUpDate: "",
+  jobLink: "",
+  notes: "",
+});
+
+/* ---------------- helpers ---------------- */
+
+function todayStr(): string {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+function fmtDate(iso: string): string {
+  if (!iso) return "—";
+  const [y, m, d] = iso.split("-").map(Number);
+  const months = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  ];
+  return `${months[(m || 1) - 1]} ${d}, ${y}`;
+}
+
+function daysBetween(fromIso: string, toIso: string): number {
+  const [fy, fm, fd] = fromIso.split("-").map(Number);
+  const [ty, tm, td] = toIso.split("-").map(Number);
+  const from = Date.UTC(fy, fm - 1, fd);
+  const to = Date.UTC(ty, tm - 1, td);
+  return Math.round((to - from) / 86400000);
+}
+
+function newId(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID();
+  }
+  return `app-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/* ---------------- icons (inline SVG, no emojis) ---------------- */
+
+function Icon({
+  children,
+  size = 18,
+}: {
+  children: React.ReactNode;
+  size?: number;
+}) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {children}
+    </svg>
+  );
+}
+
+const IconBriefcase = ({ size = 18 }: { size?: number }) => (
+  <Icon size={size}>
+    <rect x="2" y="7" width="20" height="14" rx="2" />
+    <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+  </Icon>
+);
+
+const IconPlus = ({ size = 18 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M5 12h14" />
+    <path d="M12 5v14" />
+  </Icon>
+);
+
+const IconSearch = ({ size = 18 }: { size?: number }) => (
+  <Icon size={size}>
+    <circle cx="11" cy="11" r="8" />
+    <path d="m21 21-4.3-4.3" />
+  </Icon>
+);
+
+const IconCalendar = ({ size = 18 }: { size?: number }) => (
+  <Icon size={size}>
+    <rect x="3" y="4" width="18" height="18" rx="2" />
+    <path d="M16 2v4" />
+    <path d="M8 2v4" />
+    <path d="M3 10h18" />
+  </Icon>
+);
+
+const IconPin = ({ size = 16 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+    <circle cx="12" cy="10" r="3" />
+  </Icon>
+);
+
+const IconBanknote = ({ size = 16 }: { size?: number }) => (
+  <Icon size={size}>
+    <rect x="2" y="6" width="20" height="12" rx="2" />
+    <circle cx="12" cy="12" r="2" />
+    <path d="M6 12h.01M18 12h.01" />
+  </Icon>
+);
+
+const IconLink = ({ size = 16 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+  </Icon>
+);
+
+const IconPencil = ({ size = 16 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+  </Icon>
+);
+
+const IconTrash = ({ size = 16 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M3 6h18" />
+    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+    <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+  </Icon>
+);
+
+const IconX = ({ size = 18 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M18 6 6 18" />
+    <path d="m6 6 12 12" />
+  </Icon>
+);
+
+const IconCheck = ({ size = 16 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M20 6 9 17l-5-5" />
+  </Icon>
+);
+
+const IconClock = ({ size = 16 }: { size?: number }) => (
+  <Icon size={size}>
+    <circle cx="12" cy="12" r="10" />
+    <path d="M12 6v6l4 2" />
+  </Icon>
+);
+
+const IconTarget = ({ size = 18 }: { size?: number }) => (
+  <Icon size={size}>
+    <circle cx="12" cy="12" r="10" />
+    <circle cx="12" cy="12" r="6" />
+    <circle cx="12" cy="12" r="2" />
+  </Icon>
+);
+
+const IconTrending = ({ size = 18 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="m22 7-8.5 8.5-5-5L2 17" />
+    <path d="M16 7h6v6" />
+  </Icon>
+);
+
+const IconAlert = ({ size = 18 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+    <path d="M12 9v4" />
+    <path d="M12 17h.01" />
+  </Icon>
+);
+
+const IconTrophy = ({ size = 18 }: { size?: number }) => (
+  <Icon size={size}>
+    <circle cx="12" cy="8" r="6" />
+    <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11" />
+  </Icon>
+);
+
+const IconXCircle = ({ size = 18 }: { size?: number }) => (
+  <Icon size={size}>
+    <circle cx="12" cy="12" r="10" />
+    <path d="m15 9-6 6" />
+    <path d="m9 9 6 6" />
+  </Icon>
+);
+
+const IconInbox = ({ size = 30 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M22 12h-6l-2 3h-4l-2-3H2" />
+    <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+  </Icon>
+);
+
+/* ---------------- page ---------------- */
+
+export default function Home() {
+  const [apps, setApps] = useState<Application[]>(SEED);
+  const [loaded, setLoaded] = useState(false);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<Status | "All">("All");
+  const [typeFilter, setTypeFilter] = useState<JobType | "All">("All");
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft>(() => EMPTY_DRAFT(""));
+  const [formError, setFormError] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  /* "today" is set after mount: reading the clock during render breaks prerendering. */
+  const [today, setToday] = useState("");
+
+  /* Load from localStorage once, after mount (avoids hydration mismatch).
+     Runs in a timeout callback so state updates happen outside the effect body. */
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      setToday(todayStr());
+      try {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Application[];
+          if (Array.isArray(parsed)) setApps(parsed);
+        }
+      } catch {
+        /* Corrupt storage: keep the seed data. */
+      }
+      setLoaded(true);
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  /* Persist every change, but only after the first load. */
+  useEffect(() => {
+    if (!loaded) return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(apps));
+    } catch {
+      /* Storage full or unavailable: data still lives in memory. */
+    }
+  }, [apps, loaded]);
+
+  /* Close the modal with Escape. */
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeModal();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [modalOpen]);
+
+  const stats = useMemo(() => {
+    const total = apps.length;
+    const interviews = apps.filter((a) => a.status === "Interview").length;
+    const offers = apps.filter((a) => a.status === "Offer").length;
+    const rejected = apps.filter((a) => a.status === "Rejected").length;
+    const applied = apps.filter((a) => a.status !== "Wishlist").length;
+    const responded = apps.filter((a) =>
+      ["Screening", "Interview", "Offer", "Rejected"].includes(a.status),
+    ).length;
+    const responseRate = applied > 0 ? Math.round((responded / applied) * 100) : 0;
+    return { total, interviews, offers, rejected, responseRate };
+  }, [apps]);
+
+  const overdue = useMemo(
+    () =>
+      apps.filter(
+        (a) =>
+          a.followUpDate &&
+          a.followUpDate < today &&
+          a.status !== "Offer" &&
+          a.status !== "Rejected",
+      ),
+    [apps, today],
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return apps
+      .filter((a) => (statusFilter === "All" ? true : a.status === statusFilter))
+      .filter((a) => (typeFilter === "All" ? true : a.jobType === typeFilter))
+      .filter((a) =>
+        q === ""
+          ? true
+          : `${a.company} ${a.role}`.toLowerCase().includes(q),
+      )
+      .sort((a, b) => {
+        if (a.dateApplied !== b.dateApplied) {
+          return a.dateApplied < b.dateApplied ? 1 : -1;
+        }
+        return b.createdAt - a.createdAt;
+      });
+  }, [apps, search, statusFilter, typeFilter]);
+
+  const statusCounts = useMemo(() => {
+    const counts = new Map<Status, number>();
+    for (const s of STATUSES) counts.set(s, 0);
+    for (const a of apps) counts.set(a.status, (counts.get(a.status) ?? 0) + 1);
+    return counts;
+  }, [apps]);
+
+  function openAdd() {
+    setEditingId(null);
+    setDraft(EMPTY_DRAFT(todayStr()));
+    setFormError("");
+    setModalOpen(true);
+  }
+
+  function openEdit(app: Application) {
+    setEditingId(app.id);
+    setDraft({
+      company: app.company,
+      role: app.role,
+      location: app.location,
+      jobType: app.jobType,
+      salary: app.salary,
+      status: app.status,
+      dateApplied: app.dateApplied,
+      followUpDate: app.followUpDate,
+      jobLink: app.jobLink,
+      notes: app.notes,
+    });
+    setFormError("");
+    setModalOpen(true);
+  }
+
+  function closeModal() {
+    setModalOpen(false);
+    setEditingId(null);
+    setFormError("");
+  }
+
+  function saveApplication() {
+    if (draft.company.trim() === "" || draft.role.trim() === "") {
+      setFormError("Company and role are required.");
+      return;
+    }
+    const clean: Draft = {
+      ...draft,
+      company: draft.company.trim(),
+      role: draft.role.trim(),
+      location: draft.location.trim(),
+      salary: draft.salary.trim(),
+      jobLink: draft.jobLink.trim(),
+      notes: draft.notes.trim(),
+    };
+    if (editingId) {
+      setApps((prev) =>
+        prev.map((a) => (a.id === editingId ? { ...a, ...clean, isSample: false } : a)),
+      );
+    } else {
+      setApps((prev) => [
+        ...prev,
+        { ...clean, id: newId(), createdAt: Date.now() },
+      ]);
+    }
+    closeModal();
+  }
+
+  function deleteApplication(id: string) {
+    setApps((prev) => prev.filter((a) => a.id !== id));
+    setConfirmDeleteId(null);
+  }
+
+  function followUpText(app: Application): { text: string; cls: string } {
+    if (!app.followUpDate) {
+      return { text: "No follow-up scheduled", cls: "followup none" };
+    }
+    if (!today) {
+      return { text: `Follow up on ${fmtDate(app.followUpDate)}`, cls: "followup" };
+    }
+    const diff = daysBetween(today, app.followUpDate);
+    if (diff < 0) {
+      const days = Math.abs(diff);
+      return {
+        text: `Follow-up overdue by ${days} ${days === 1 ? "day" : "days"} — ${fmtDate(app.followUpDate)}`,
+        cls: "followup overdue",
+      };
+    }
+    if (diff === 0) {
+      return { text: "Follow up today", cls: "followup" };
+    }
+    if (diff === 1) {
+      return { text: "Follow up tomorrow", cls: "followup" };
+    }
+    return {
+      text: `Follow up in ${diff} days — ${fmtDate(app.followUpDate)}`,
+      cls: "followup",
+    };
+  }
+
+  return (
+    <main className="shell">
+      {/* ---------- header ---------- */}
+      <header className="header">
+        <div className="brand">
+          <div className="logo" aria-hidden="true">
+            <IconTarget size={28} />
+          </div>
+          <div>
+            <h1>
+              Hire<span>Track</span>
+            </h1>
+            <p>Your job search, organized.</p>
+          </div>
+        </div>
+        <button type="button" className="btn btn-amber" onClick={openAdd}>
+          <IconPlus size={18} />
+          Add application
+        </button>
+      </header>
+
+      {/* ---------- stats ---------- */}
+      <section className="stats" aria-label="Application statistics">
+        <div className="stat">
+          <div className="stat-top">
+            <span className="stat-label">Total</span>
+            <span className="stat-icon indigo">
+              <IconBriefcase size={18} />
+            </span>
+          </div>
+          <span className="stat-value">{stats.total}</span>
+          <span className="stat-sub">applications tracked</span>
+        </div>
+        <div className="stat">
+          <div className="stat-top">
+            <span className="stat-label">Interviews</span>
+            <span className="stat-icon amber">
+              <IconCalendar size={18} />
+            </span>
+          </div>
+          <span className="stat-value">{stats.interviews}</span>
+          <span className="stat-sub">in the interview stage</span>
+        </div>
+        <div className="stat">
+          <div className="stat-top">
+            <span className="stat-label">Offers</span>
+            <span className="stat-icon green">
+              <IconTrophy size={18} />
+            </span>
+          </div>
+          <span className="stat-value">{stats.offers}</span>
+          <span className="stat-sub">offers received</span>
+        </div>
+        <div className="stat">
+          <div className="stat-top">
+            <span className="stat-label">Rejected</span>
+            <span className="stat-icon rose">
+              <IconXCircle size={18} />
+            </span>
+          </div>
+          <span className="stat-value">{stats.rejected}</span>
+          <span className="stat-sub">closed without an offer</span>
+        </div>
+        <div className="stat">
+          <div className="stat-top">
+            <span className="stat-label">Response rate</span>
+            <span className="stat-icon violet">
+              <IconTrending size={18} />
+            </span>
+          </div>
+          <span className="stat-value">{stats.responseRate}%</span>
+          <span className="stat-sub">of applied roles got a reply</span>
+        </div>
+      </section>
+
+      {/* ---------- overdue alert ---------- */}
+      {overdue.length > 0 && (
+        <div className="alert" role="alert">
+          <IconAlert size={18} />
+          <span>
+            {overdue.length} follow-up{overdue.length === 1 ? "" : "s"} overdue:{" "}
+            {overdue.map((a) => a.company).join(", ")}
+          </span>
+        </div>
+      )}
+
+      {/* ---------- filters ---------- */}
+      <section className="filters" aria-label="Filter applications">
+        <div className="filters-row">
+          <label className="search">
+            <IconSearch size={18} />
+            <input
+              type="text"
+              placeholder="Search by company or role…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search by company or role"
+            />
+          </label>
+          <select
+            className="select"
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value as JobType | "All")}
+            aria-label="Filter by job type"
+          >
+            <option value="All">All job types</option>
+            {JOB_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="chips" role="group" aria-label="Filter by status">
+          <button
+            type="button"
+            className={`chip ${statusFilter === "All" ? "active" : ""}`}
+            onClick={() => setStatusFilter("All")}
+          >
+            All <span className="count">{apps.length}</span>
+          </button>
+          {STATUSES.map((s) => (
+            <button
+              key={s}
+              type="button"
+              className={`chip ${statusFilter === s ? "active" : ""}`}
+              onClick={() => setStatusFilter(s)}
+            >
+              {s} <span className="count">{statusCounts.get(s) ?? 0}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* ---------- list ---------- */}
+      <section className="list" aria-label="Applications">
+        {filtered.length === 0 ? (
+          <div className="empty">
+            <div className="empty-icon">
+              <IconInbox size={30} />
+            </div>
+            <h3>
+              {apps.length === 0
+                ? "No applications yet"
+                : "No applications match your filters"}
+            </h3>
+            <p>
+              {apps.length === 0
+                ? "Add your first application to start tracking your job search."
+                : "Try a different search term or status filter."}
+            </p>
+            {apps.length === 0 && (
+              <button type="button" className="btn btn-primary" onClick={openAdd}>
+                <IconPlus size={18} />
+                Add your first application
+              </button>
+            )}
+          </div>
+        ) : (
+          filtered.map((app) => {
+            const fu = followUpText(app);
+            const confirming = confirmDeleteId === app.id;
+            return (
+              <article className="app-card" key={app.id}>
+                <div className="app-head">
+                  <div className="app-title">
+                    <h3>{app.role}</h3>
+                    <p>{app.company}</p>
+                  </div>
+                  <div className="app-actions">
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => openEdit(app)}
+                      aria-label={`Edit ${app.role} at ${app.company}`}
+                    >
+                      <IconPencil size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn danger"
+                      onClick={() => setConfirmDeleteId(app.id)}
+                      aria-label={`Delete ${app.role} at ${app.company}`}
+                    >
+                      <IconTrash size={16} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="badges">
+                  <span className={`badge ${STATUS_CLASS[app.status]}`}>
+                    <span className="dot" />
+                    {app.status}
+                  </span>
+                  <span className="badge badge-type">{app.jobType}</span>
+                  {app.isSample && <span className="badge badge-sample">Sample</span>}
+                </div>
+
+                <div className="meta">
+                  {app.location && (
+                    <span className="meta-row">
+                      <IconPin size={16} />
+                      {app.location}
+                    </span>
+                  )}
+                  {app.salary && (
+                    <span className="meta-row">
+                      <IconBanknote size={16} />
+                      {app.salary}
+                    </span>
+                  )}
+                  <span className="meta-row">
+                    <IconCalendar size={16} />
+                    Applied {fmtDate(app.dateApplied)}
+                  </span>
+                  {app.jobLink && (
+                    <span className="meta-row">
+                      <IconLink size={16} />
+                      <a href={app.jobLink} target="_blank" rel="noreferrer">
+                        View job posting
+                      </a>
+                    </span>
+                  )}
+                </div>
+
+                <div className={fu.cls}>
+                  <IconClock size={16} />
+                  {fu.text}
+                </div>
+
+                {app.notes && <p className="notes">{app.notes}</p>}
+
+                {confirming && (
+                  <div className="confirm-delete">
+                    <span>Delete this application?</span>
+                    <span className="spacer" />
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      onClick={() => deleteApplication(app.id)}
+                    >
+                      <IconTrash size={16} />
+                      Delete
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => setConfirmDeleteId(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </article>
+            );
+          })
+        )}
+      </section>
+
+      <footer className="footer">
+        HireTrack stores everything in your browser (localStorage). No account,
+        no server — your data never leaves this device.
+      </footer>
+
+      {/* ---------- add / edit modal ---------- */}
+      {modalOpen && (
+        <div
+          className="overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeModal();
+          }}
+        >
+          <div
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={editingId ? "Edit application" : "Add application"}
+          >
+            <div className="modal-head">
+              <h2>{editingId ? "Edit application" : "Add application"}</h2>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={closeModal}
+                aria-label="Close"
+              >
+                <IconX size={18} />
+              </button>
+            </div>
+            <p className="modal-sub">
+              {editingId
+                ? "Update the details for this application."
+                : "Track a new role from first application to offer."}
+            </p>
+
+            {formError && <div className="form-error">{formError}</div>}
+
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="f-company">
+                  Company <span className="req">*</span>
+                </label>
+                <input
+                  id="f-company"
+                  type="text"
+                  placeholder="e.g. Northwind Labs"
+                  value={draft.company}
+                  onChange={(e) => setDraft({ ...draft, company: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="f-role">
+                  Role <span className="req">*</span>
+                </label>
+                <input
+                  id="f-role"
+                  type="text"
+                  placeholder="e.g. Frontend Developer"
+                  value={draft.role}
+                  onChange={(e) => setDraft({ ...draft, role: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="f-location">Location</label>
+                <input
+                  id="f-location"
+                  type="text"
+                  placeholder="e.g. Remote — Worldwide"
+                  value={draft.location}
+                  onChange={(e) => setDraft({ ...draft, location: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="f-type">Job type</label>
+                <select
+                  id="f-type"
+                  value={draft.jobType}
+                  onChange={(e) =>
+                    setDraft({ ...draft, jobType: e.target.value as JobType })
+                  }
+                >
+                  {JOB_TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="f-salary">Salary</label>
+                <input
+                  id="f-salary"
+                  type="text"
+                  placeholder="e.g. $70,000 – $90,000"
+                  value={draft.salary}
+                  onChange={(e) => setDraft({ ...draft, salary: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="f-status">Status</label>
+                <select
+                  id="f-status"
+                  value={draft.status}
+                  onChange={(e) =>
+                    setDraft({ ...draft, status: e.target.value as Status })
+                  }
+                >
+                  {STATUSES.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="f-applied">Date applied</label>
+                <input
+                  id="f-applied"
+                  type="date"
+                  value={draft.dateApplied}
+                  onChange={(e) => setDraft({ ...draft, dateApplied: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="f-followup">Next follow-up date</label>
+                <input
+                  id="f-followup"
+                  type="date"
+                  value={draft.followUpDate}
+                  onChange={(e) => setDraft({ ...draft, followUpDate: e.target.value })}
+                />
+              </div>
+              <div className="field full">
+                <label htmlFor="f-link">Job posting link</label>
+                <input
+                  id="f-link"
+                  type="url"
+                  placeholder="https://…"
+                  value={draft.jobLink}
+                  onChange={(e) => setDraft({ ...draft, jobLink: e.target.value })}
+                />
+              </div>
+              <div className="field full">
+                <label htmlFor="f-notes">Notes</label>
+                <textarea
+                  id="f-notes"
+                  placeholder="Recruiter name, interview prep, what stood out…"
+                  value={draft.notes}
+                  onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div className="form-actions">
+              <button type="button" className="btn btn-ghost" onClick={closeModal}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={saveApplication}
+              >
+                <IconCheck size={16} />
+                {editingId ? "Save changes" : "Add application"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
