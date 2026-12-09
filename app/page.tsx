@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import StatusCharts, { type StatusCount } from "./StatusCharts";
 
 /* ---------------- types ---------------- */
 
@@ -19,6 +20,24 @@ const JOB_TYPES = ["Remote", "Hybrid", "On-site"] as const;
 
 type JobType = (typeof JOB_TYPES)[number];
 
+/* Day 4 — sort options. "newest" is the previous default behaviour. */
+const SORT_OPTIONS = ["newest", "oldest", "company", "followup"] as const;
+
+type SortOption = (typeof SORT_OPTIONS)[number];
+
+/* Day 5 — interview prep checklist. One flag per prep step. */
+interface InterviewPrep {
+  research: boolean;
+  questions: boolean;
+  thankYou: boolean;
+}
+
+const PREP_ITEMS: { key: keyof InterviewPrep; label: string }[] = [
+  { key: "research", label: "Company research done" },
+  { key: "questions", label: "Questions to ask prepared" },
+  { key: "thankYou", label: "Thank-you note sent" },
+];
+
 interface Application {
   id: string;
   company: string;
@@ -32,6 +51,7 @@ interface Application {
   jobLink: string;
   notes: string;
   createdAt: number;
+  prep: InterviewPrep;
   isSample?: boolean;
 }
 
@@ -61,6 +81,23 @@ const STATUS_CLASS: Record<Status, string> = {
   Rejected: "badge-rejected",
 };
 
+const EMPTY_PREP: InterviewPrep = {
+  research: false,
+  questions: false,
+  thankYou: false,
+};
+
+/* Older saved data predates the prep checklist: fill in missing flags
+   instead of resetting the application. */
+function normalizePrep(prep: unknown): InterviewPrep {
+  const p = (prep ?? {}) as Partial<InterviewPrep>;
+  return {
+    research: p.research === true,
+    questions: p.questions === true,
+    thankYou: p.thankYou === true,
+  };
+}
+
 const SEED: Application[] = [
   {
     id: "seed-1",
@@ -75,6 +112,7 @@ const SEED: Application[] = [
     jobLink: "https://northwindlabs.example.com/careers",
     notes: "Recruiter reached out on LinkedIn. Asked for portfolio and GitHub links.",
     createdAt: 1,
+    prep: { ...EMPTY_PREP },
     isSample: true,
   },
   {
@@ -90,6 +128,7 @@ const SEED: Application[] = [
     jobLink: "https://bluepeak.example.com/jobs",
     notes: "Second-round interview booked. Prepare a system-design walkthrough.",
     createdAt: 2,
+    prep: { research: true, questions: true, thankYou: false },
     isSample: true,
   },
   {
@@ -105,6 +144,7 @@ const SEED: Application[] = [
     jobLink: "",
     notes: "Take-home task received — API plus tests. Due in four days.",
     createdAt: 3,
+    prep: { ...EMPTY_PREP },
     isSample: true,
   },
 ];
@@ -193,6 +233,14 @@ const IconPlus = ({ size = 18 }: { size?: number }) => (
   <Icon size={size}>
     <path d="M5 12h14" />
     <path d="M12 5v14" />
+  </Icon>
+);
+
+const IconDownload = ({ size = 18 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <polyline points="7 10 12 15 17 10" />
+    <line x1="12" y1="15" x2="12" y2="3" />
   </Icon>
 );
 
@@ -313,6 +361,12 @@ const IconInbox = ({ size = 30 }: { size?: number }) => (
   </Icon>
 );
 
+const IconChevron = ({ size = 16 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="m6 9 6 6 6-6" />
+  </Icon>
+);
+
 /* ---------------- page ---------------- */
 
 export default function Home() {
@@ -321,11 +375,14 @@ export default function Home() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<Status | "All">("All");
   const [typeFilter, setTypeFilter] = useState<JobType | "All">("All");
+  const [sortBy, setSortBy] = useState<SortOption>("newest");
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(() => EMPTY_DRAFT(""));
   const [formError, setFormError] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  /* Day 5 — which application's interview prep checklist is expanded. */
+  const [expandedPrepId, setExpandedPrepId] = useState<string | null>(null);
   /* "today" is set after mount: reading the clock during render breaks prerendering. */
   const [today, setToday] = useState("");
 
@@ -338,7 +395,12 @@ export default function Home() {
         const raw = window.localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw) as Application[];
-          if (Array.isArray(parsed)) setApps(parsed);
+          if (Array.isArray(parsed)) {
+            /* Day 5 — older saves have no prep field; normalize instead of dropping them. */
+            setApps(
+              parsed.map((a) => ({ ...a, prep: normalizePrep(a.prep) })),
+            );
+          }
         }
       } catch {
         /* Corrupt storage: keep the seed data. */
@@ -404,12 +466,41 @@ export default function Home() {
           : `${a.company} ${a.role}`.toLowerCase().includes(q),
       )
       .sort((a, b) => {
-        if (a.dateApplied !== b.dateApplied) {
-          return a.dateApplied < b.dateApplied ? 1 : -1;
+        /* Tie-break shared by every option: date applied, newest first. */
+        const dateAppliedDesc =
+          a.dateApplied !== b.dateApplied
+            ? a.dateApplied < b.dateApplied
+              ? 1
+              : -1
+            : b.createdAt - a.createdAt;
+        switch (sortBy) {
+          case "oldest":
+            if (a.dateApplied !== b.dateApplied) {
+              return a.dateApplied < b.dateApplied ? -1 : 1;
+            }
+            return b.createdAt - a.createdAt;
+          case "company": {
+            const cmp = a.company
+              .toLowerCase()
+              .localeCompare(b.company.toLowerCase());
+            return cmp !== 0 ? cmp : dateAppliedDesc;
+          }
+          case "followup": {
+            /* No follow-up date sorts last. */
+            if (!a.followUpDate && !b.followUpDate) return dateAppliedDesc;
+            if (!a.followUpDate) return 1;
+            if (!b.followUpDate) return -1;
+            if (a.followUpDate !== b.followUpDate) {
+              return a.followUpDate < b.followUpDate ? -1 : 1;
+            }
+            return dateAppliedDesc;
+          }
+          case "newest":
+          default:
+            return dateAppliedDesc;
         }
-        return b.createdAt - a.createdAt;
       });
-  }, [apps, search, statusFilter, typeFilter]);
+  }, [apps, search, statusFilter, typeFilter, sortBy]);
 
   const statusCounts = useMemo(() => {
     const counts = new Map<Status, number>();
@@ -417,6 +508,12 @@ export default function Home() {
     for (const a of apps) counts.set(a.status, (counts.get(a.status) ?? 0) + 1);
     return counts;
   }, [apps]);
+
+  /* Chart data: one row per status, in pipeline order, zero counts included. */
+  const chartData: StatusCount[] = useMemo(
+    () => STATUSES.map((s) => ({ status: s, count: statusCounts.get(s) ?? 0 })),
+    [statusCounts],
+  );
 
   function openAdd() {
     setEditingId(null);
@@ -470,7 +567,7 @@ export default function Home() {
     } else {
       setApps((prev) => [
         ...prev,
-        { ...clean, id: newId(), createdAt: Date.now() },
+        { ...clean, id: newId(), createdAt: Date.now(), prep: { ...EMPTY_PREP } },
       ]);
     }
     closeModal();
@@ -479,6 +576,63 @@ export default function Home() {
   function deleteApplication(id: string) {
     setApps((prev) => prev.filter((a) => a.id !== id));
     setConfirmDeleteId(null);
+  }
+
+  /* Day 5 — flip one interview-prep checkbox. Persists via the apps effect. */
+  function togglePrep(id: string, key: keyof InterviewPrep) {
+    setApps((prev) =>
+      prev.map((a) =>
+        a.id === id
+          ? { ...a, prep: { ...normalizePrep(a.prep), [key]: !normalizePrep(a.prep)[key] } }
+          : a,
+      ),
+    );
+  }
+
+  /* Day 3 — CSV export: downloads the currently visible (filtered) list,
+     which is every application when no filter or search is active.
+     Values are escaped per RFC 4180; a BOM keeps Excel reading UTF-8. */
+  function exportCsv() {
+    const headers = [
+      "Company",
+      "Role",
+      "Location",
+      "Job Type",
+      "Salary",
+      "Status",
+      "Date Applied",
+      "Follow-up Date",
+      "Job Link",
+      "Notes",
+    ];
+    const escapeCell = (value: string) =>
+      /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+    const rows = filtered.map((a) =>
+      [
+        a.company,
+        a.role,
+        a.location,
+        a.jobType,
+        a.salary,
+        a.status,
+        a.dateApplied,
+        a.followUpDate,
+        a.jobLink,
+        a.notes,
+      ]
+        .map(escapeCell)
+        .join(","),
+    );
+    const csv = `\uFEFF${[headers.join(","), ...rows].join("\r\n")}\r\n`;
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `hiretrack-applications-${todayStr()}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   }
 
   function followUpText(app: Application): { text: string; cls: string } {
@@ -523,10 +677,26 @@ export default function Home() {
             <p>Your job search, organized.</p>
           </div>
         </div>
-        <button type="button" className="btn btn-amber" onClick={openAdd}>
-          <IconPlus size={18} />
-          Add application
-        </button>
+        <div className="header-actions">
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={exportCsv}
+            disabled={filtered.length === 0}
+            title={
+              filtered.length === 0
+                ? "Nothing to export"
+                : `Download ${filtered.length} application${filtered.length === 1 ? "" : "s"} as CSV`
+            }
+          >
+            <IconDownload size={18} />
+            Export CSV
+          </button>
+          <button type="button" className="btn btn-amber" onClick={openAdd}>
+            <IconPlus size={18} />
+            Add application
+          </button>
+        </div>
       </header>
 
       {/* ---------- stats ---------- */}
@@ -583,6 +753,9 @@ export default function Home() {
         </div>
       </section>
 
+      {/* ---------- status charts (Day 2) ---------- */}
+      <StatusCharts data={chartData} total={apps.length} />
+
       {/* ---------- overdue alert ---------- */}
       {overdue.length > 0 && (
         <div className="alert" role="alert">
@@ -619,6 +792,17 @@ export default function Home() {
                 {t}
               </option>
             ))}
+          </select>
+          <select
+            className="select"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as SortOption)}
+            aria-label="Sort applications"
+          >
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="company">Company A–Z</option>
+            <option value="followup">Follow-up date</option>
           </select>
         </div>
         <div className="chips" role="group" aria-label="Filter by status">
@@ -739,6 +923,54 @@ export default function Home() {
                 </div>
 
                 {app.notes && <p className="notes">{app.notes}</p>}
+
+                {/* ---------- interview prep checklist (Day 5) ---------- */}
+                {(() => {
+                  const prep = normalizePrep(app.prep);
+                  const doneCount = PREP_ITEMS.filter(
+                    (item) => prep[item.key],
+                  ).length;
+                  const expanded = expandedPrepId === app.id;
+                  return (
+                    <div className="prep">
+                      <button
+                        type="button"
+                        className="prep-head"
+                        onClick={() =>
+                          setExpandedPrepId(expanded ? null : app.id)
+                        }
+                        aria-expanded={expanded}
+                        aria-label={`Interview prep for ${app.role} at ${app.company}, ${doneCount} of 3 done`}
+                      >
+                        <span className="prep-title">Interview prep</span>
+                        <span className="prep-progress">
+                          {doneCount} of 3 done
+                        </span>
+                        <span className={`prep-chevron ${expanded ? "open" : ""}`}>
+                          <IconChevron size={16} />
+                        </span>
+                      </button>
+                      {expanded && (
+                        <ul className="prep-list">
+                          {PREP_ITEMS.map((item) => (
+                            <li key={item.key}>
+                              <label
+                                className={`prep-item ${prep[item.key] ? "done" : ""}`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={prep[item.key]}
+                                  onChange={() => togglePrep(app.id, item.key)}
+                                />
+                                <span>{item.label}</span>
+                              </label>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {confirming && (
                   <div className="confirm-delete">
