@@ -196,6 +196,49 @@ function newId(): string {
   return `app-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/* ---------------- Day 6 — salary insights ---------------- */
+
+/* A salary string may be a single figure ("$90,000"), a range
+   ("$70,000 – $90,000"), or something unparseable ("Negotiable").
+   Numbers may carry commas or a "k" suffix ("70k"). Returns the range
+   ends plus the currency prefix (e.g. "$", "PKR"), or null when no
+   number can be read. */
+interface SalaryRange {
+  low: number;
+  high: number;
+  currency: string;
+}
+
+function parseSalaryRange(salary: string): SalaryRange | null {
+  const trimmed = salary.trim();
+  if (!trimmed) return null;
+  const matches = [...trimmed.matchAll(/(\d[\d,]*\.?\d*)\s*([kK])?/g)];
+  if (matches.length === 0) return null;
+  const values = matches.map((m) => {
+    const num = parseFloat(m[1].replace(/,/g, ""));
+    return m[2] ? num * 1000 : num;
+  });
+  if (values.some((v) => !Number.isFinite(v))) return null;
+  /* Currency: the non-digit text before the first number, e.g. "$" or "PKR". */
+  const currency = trimmed
+    .slice(0, matches[0].index ?? 0)
+    .replace(/[–—\-\s]+$/, "")
+    .trim();
+  return {
+    low: Math.min(...values),
+    high: Math.max(...values),
+    currency,
+  };
+}
+
+function fmtMoney(value: number, currency: string): string {
+  const num = Math.round(value).toLocaleString("en-US");
+  if (!currency) return num;
+  /* Symbol currencies hug the number ("$95,000"); word currencies
+     take a space ("PKR 150,000"). */
+  return currency.length === 1 ? `${currency}${num}` : `${currency} ${num}`;
+}
+
 /* ---------------- icons (inline SVG, no emojis) ---------------- */
 
 function Icon({
@@ -515,6 +558,49 @@ export default function Home() {
     [statusCounts],
   );
 
+  /* Day 6 — salary insights. For each application with a parseable salary,
+     the range midpoint feeds the average; min and max come from the range
+     ends. Applications with an empty or unparseable salary are excluded
+     and counted as such. A currency is shown only when every parseable
+     salary agrees on it; mixed currencies are shown as plain numbers. */
+  const salaryStats = useMemo(() => {
+    const ranges: SalaryRange[] = [];
+    let without = 0;
+    for (const a of apps) {
+      const parsed = parseSalaryRange(a.salary);
+      if (parsed) ranges.push(parsed);
+      else without += 1;
+    }
+    if (ranges.length === 0) {
+      return {
+        count: 0,
+        total: apps.length,
+        without,
+        average: 0,
+        min: 0,
+        max: 0,
+        currency: "",
+        mixedCurrency: false,
+      };
+    }
+    const midpoints = ranges.map((r) => (r.low + r.high) / 2);
+    const average =
+      midpoints.reduce((sum, v) => sum + v, 0) / midpoints.length;
+    const min = Math.min(...ranges.map((r) => r.low));
+    const max = Math.max(...ranges.map((r) => r.high));
+    const mixedCurrency = ranges.some((r) => r.currency !== ranges[0].currency);
+    return {
+      count: ranges.length,
+      total: apps.length,
+      without,
+      average,
+      min,
+      max,
+      currency: mixedCurrency ? "" : ranges[0].currency,
+      mixedCurrency,
+    };
+  }, [apps]);
+
   function openAdd() {
     setEditingId(null);
     setDraft(EMPTY_DRAFT(todayStr()));
@@ -755,6 +841,87 @@ export default function Home() {
 
       {/* ---------- status charts (Day 2) ---------- */}
       <StatusCharts data={chartData} total={apps.length} />
+
+      {/* ---------- salary insights (Day 6) ---------- */}
+      <section className="salary" aria-label="Salary insights">
+        <div className="charts-head">
+          <h2>Salary insights</h2>
+          <p>
+            {salaryStats.count === 0
+              ? "Add a salary to your applications and the numbers will appear here."
+              : `Based on ${salaryStats.count} of ${salaryStats.total} application${salaryStats.total === 1 ? "" : "s"}${
+                  salaryStats.without > 0
+                    ? ` — ${salaryStats.without} ${salaryStats.without === 1 ? "doesn't" : "don't"} list a salary`
+                    : ""
+                }`}
+          </p>
+        </div>
+        {salaryStats.count > 0 ? (
+          <>
+            <div className="salary-grid">
+              <div className="salary-stat">
+                <span className="salary-label">Average</span>
+                <span className="salary-value">
+                  {fmtMoney(salaryStats.average, salaryStats.currency)}
+                </span>
+                <span className="salary-sub">midpoint of each listed range</span>
+              </div>
+              <div className="salary-stat">
+                <span className="salary-label">Lowest</span>
+                <span className="salary-value">
+                  {fmtMoney(salaryStats.min, salaryStats.currency)}
+                </span>
+                <span className="salary-sub">lowest end of any listed range</span>
+              </div>
+              <div className="salary-stat">
+                <span className="salary-label">Highest</span>
+                <span className="salary-value">
+                  {fmtMoney(salaryStats.max, salaryStats.currency)}
+                </span>
+                <span className="salary-sub">highest end of any listed range</span>
+              </div>
+            </div>
+            <div className="salary-range">
+              <div
+                className="salary-track"
+                role="img"
+                aria-label={`Salary range from ${fmtMoney(salaryStats.min, salaryStats.currency)} to ${fmtMoney(salaryStats.max, salaryStats.currency)}, average ${fmtMoney(salaryStats.average, salaryStats.currency)}`}
+              >
+                <span
+                  className="salary-marker"
+                  style={{
+                    left: `${
+                      salaryStats.max > salaryStats.min
+                        ? ((salaryStats.average - salaryStats.min) /
+                            (salaryStats.max - salaryStats.min)) *
+                          100
+                        : 50
+                    }%`,
+                  }}
+                />
+              </div>
+              <div className="salary-range-labels">
+                <span>{fmtMoney(salaryStats.min, salaryStats.currency)}</span>
+                <span className="salary-range-avg">
+                  avg {fmtMoney(salaryStats.average, salaryStats.currency)}
+                </span>
+                <span>{fmtMoney(salaryStats.max, salaryStats.currency)}</span>
+              </div>
+            </div>
+            {salaryStats.mixedCurrency && (
+              <p className="salary-note">
+                Your listed salaries use different currencies, so figures are
+                shown without a currency symbol.
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="salary-empty">
+            Tip: write salaries like “$70,000 – $90,000”, “PKR 150,000” or
+            “70k” — ranges, single figures and “k” shorthand all work.
+          </p>
+        )}
+      </section>
 
       {/* ---------- overdue alert ---------- */}
       {overdue.length > 0 && (
