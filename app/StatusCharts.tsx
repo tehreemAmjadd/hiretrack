@@ -39,21 +39,21 @@ export default function StatusCharts({
 
   /* Donut segments: each status gets a slice of the ring proportional to
      its share. Zero-count statuses get no slice but still appear in the
-     bar list and legend. */
-  let offset = 0;
-  const segments = data
-    .filter((d) => d.count > 0 && total > 0)
-    .map((d) => {
-      const length = (d.count / total) * DONUT_CIRCUMFERENCE;
-      const seg = {
-        status: d.status,
-        length,
-        offset,
-        color: STATUS_COLORS[d.status],
-      };
-      offset += length;
-      return seg;
-    });
+     bar list and legend. Offsets are computed purely from the earlier
+     slices — no variable is reassigned during render. */
+  const visible = data.filter((d) => d.count > 0 && total > 0);
+  const segments = visible.map((d, i) => {
+    const length = (d.count / total) * DONUT_CIRCUMFERENCE;
+    const offset = visible
+      .slice(0, i)
+      .reduce((sum, v) => sum + (v.count / total) * DONUT_CIRCUMFERENCE, 0);
+    return {
+      status: d.status,
+      length,
+      offset,
+      color: STATUS_COLORS[d.status],
+    };
+  });
 
   const summary = data.map((d) => `${d.status}: ${d.count}`).join(", ");
 
