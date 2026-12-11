@@ -196,6 +196,31 @@ function newId(): string {
   return `app-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/* ---------------- Day 8 — duplicate check ---------------- */
+
+/* Compare trimmed, lower-cased company + role, so "Northwind Labs" and
+   "  northwind labs " count as the same company. The application being
+   edited is excluded, so saving an edit without changing company/role
+   never warns about itself. Returns the first match, or null. */
+function findDuplicate(
+  apps: Application[],
+  company: string,
+  role: string,
+  excludeId: string | null,
+): Application | null {
+  const c = company.trim().toLowerCase();
+  const r = role.trim().toLowerCase();
+  if (!c || !r) return null;
+  return (
+    apps.find(
+      (a) =>
+        a.id !== excludeId &&
+        a.company.trim().toLowerCase() === c &&
+        a.role.trim().toLowerCase() === r,
+    ) ?? null
+  );
+}
+
 /* ---------------- Day 6 — salary insights ---------------- */
 
 /* A salary string may be a single figure ("$90,000"), a range
@@ -424,6 +449,9 @@ export default function Home() {
   const [draft, setDraft] = useState<Draft>(() => EMPTY_DRAFT(""));
   const [formError, setFormError] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  /* Day 8 — the existing application that matches the draft's company +
+     role, shown as a warn-and-confirm inside the modal (never a block). */
+  const [duplicate, setDuplicate] = useState<Application | null>(null);
   /* Day 5 — which application's interview prep checklist is expanded. */
   const [expandedPrepId, setExpandedPrepId] = useState<string | null>(null);
   /* "today" is set after mount: reading the clock during render breaks prerendering. */
@@ -497,6 +525,26 @@ export default function Home() {
       ),
     [apps, today],
   );
+
+  /* Day 7 — deadline reminders. Follow-ups due from today through the
+     next 7 days, soonest first. Closed applications (Offer / Rejected)
+     need no follow-up; overdue ones already surface in the alert banner. */
+  const dueThisWeek = useMemo(() => {
+    if (!today) return [];
+    return apps
+      .filter((a) => {
+        if (!a.followUpDate) return false;
+        if (a.status === "Offer" || a.status === "Rejected") return false;
+        const diff = daysBetween(today, a.followUpDate);
+        return diff >= 0 && diff <= 7;
+      })
+      .sort((a, b) => {
+        if (a.followUpDate !== b.followUpDate) {
+          return a.followUpDate < b.followUpDate ? -1 : 1;
+        }
+        return a.dateApplied < b.dateApplied ? 1 : -1;
+      });
+  }, [apps, today]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -605,6 +653,7 @@ export default function Home() {
     setEditingId(null);
     setDraft(EMPTY_DRAFT(todayStr()));
     setFormError("");
+    setDuplicate(null);
     setModalOpen(true);
   }
 
@@ -623,6 +672,7 @@ export default function Home() {
       notes: app.notes,
     });
     setFormError("");
+    setDuplicate(null);
     setModalOpen(true);
   }
 
@@ -630,14 +680,12 @@ export default function Home() {
     setModalOpen(false);
     setEditingId(null);
     setFormError("");
+    setDuplicate(null);
   }
 
-  function saveApplication() {
-    if (draft.company.trim() === "" || draft.role.trim() === "") {
-      setFormError("Company and role are required.");
-      return;
-    }
-    const clean: Draft = {
+  /* Trim the free-text fields once, for both the check and the save. */
+  function cleanDraft(): Draft {
+    return {
       ...draft,
       company: draft.company.trim(),
       role: draft.role.trim(),
@@ -646,6 +694,27 @@ export default function Home() {
       jobLink: draft.jobLink.trim(),
       notes: draft.notes.trim(),
     };
+  }
+
+  function saveApplication() {
+    if (draft.company.trim() === "" || draft.role.trim() === "") {
+      setFormError("Company and role are required.");
+      return;
+    }
+    const clean = cleanDraft();
+    /* Day 8 — warn when this company + role already exists, but never
+       block the save: show the warning and wait for the user's call. */
+    const match = findDuplicate(apps, clean.company, clean.role, editingId);
+    if (match) {
+      setDuplicate(match);
+      return;
+    }
+    performSave(clean);
+  }
+
+  /* "Add anyway" from the duplicate warning calls this directly,
+     bypassing the check — the user has already seen the match. */
+  function performSave(clean: Draft) {
     if (editingId) {
       setApps((prev) =>
         prev.map((a) => (a.id === editingId ? { ...a, ...clean, isSample: false } : a)),
@@ -919,6 +988,51 @@ export default function Home() {
           <p className="salary-empty">
             Tip: write salaries like “$70,000 – $90,000”, “PKR 150,000” or
             “70k” — ranges, single figures and “k” shorthand all work.
+          </p>
+        )}
+      </section>
+
+      {/* ---------- deadline reminders (Day 7) ---------- */}
+      <section className="due-week" aria-label="Follow-ups due this week">
+        <div className="charts-head">
+          <h2>Due this week</h2>
+          <p>
+            {dueThisWeek.length === 0
+              ? "No follow-ups scheduled in the next 7 days."
+              : `${dueThisWeek.length} follow-up${dueThisWeek.length === 1 ? "" : "s"} due in the next 7 days.`}
+          </p>
+        </div>
+        {dueThisWeek.length > 0 ? (
+          <ul className="due-list">
+            {dueThisWeek.map((a) => {
+              const diff = daysBetween(today, a.followUpDate);
+              const when =
+                diff === 0
+                  ? "Today"
+                  : diff === 1
+                    ? "Tomorrow"
+                    : `In ${diff} days`;
+              return (
+                <li key={a.id} className="due-row">
+                  <span className={`badge ${STATUS_CLASS[a.status]}`}>
+                    <span className="dot" />
+                    {a.status}
+                  </span>
+                  <span className="due-who">
+                    <span className="due-role">{a.role}</span>
+                    <span className="due-company">{a.company}</span>
+                  </span>
+                  <span className={`due-when ${diff <= 1 ? "soon" : ""}`}>
+                    {when} · {fmtDate(a.followUpDate)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="salary-empty">
+            Tip: set a next follow-up date when you add or edit an
+            application, and it will show up here as the date approaches.
           </p>
         )}
       </section>
@@ -1214,7 +1328,12 @@ export default function Home() {
                   type="text"
                   placeholder="e.g. Northwind Labs"
                   value={draft.company}
-                  onChange={(e) => setDraft({ ...draft, company: e.target.value })}
+                  onChange={(e) => {
+                    /* Day 8 — editing company/role clears a stale duplicate
+                       warning; the check runs again on the next save. */
+                    setDuplicate(null);
+                    setDraft({ ...draft, company: e.target.value });
+                  }}
                 />
               </div>
               <div className="field">
@@ -1226,7 +1345,12 @@ export default function Home() {
                   type="text"
                   placeholder="e.g. Frontend Developer"
                   value={draft.role}
-                  onChange={(e) => setDraft({ ...draft, role: e.target.value })}
+                  onChange={(e) => {
+                    /* Day 8 — editing company/role clears a stale duplicate
+                       warning; the check runs again on the next save. */
+                    setDuplicate(null);
+                    setDraft({ ...draft, role: e.target.value });
+                  }}
                 />
               </div>
               <div className="field">
@@ -1319,6 +1443,47 @@ export default function Home() {
                 />
               </div>
             </div>
+
+            {/* ---------- duplicate warning (Day 8) ---------- */}
+            {duplicate && (
+              <div className="dup-warning" role="alert">
+                <div className="dup-head">
+                  <IconAlert size={18} />
+                  This role is already in your tracker
+                </div>
+                <p className="dup-body">
+                  You already have <strong>{duplicate.role}</strong> at{" "}
+                  <strong>{duplicate.company}</strong> —{" "}
+                  <span className={`badge ${STATUS_CLASS[duplicate.status]}`}>
+                    <span className="dot" />
+                    {duplicate.status}
+                  </span>{" "}
+                  · applied {fmtDate(duplicate.dateApplied)}.
+                </p>
+                <p className="dup-body">
+                  It may be a re-application or a second posting for the same
+                  role. Add it anyway, or keep editing to change the company
+                  or role.
+                </p>
+                <div className="dup-actions">
+                  <button
+                    type="button"
+                    className="btn btn-amber"
+                    onClick={() => performSave(cleanDraft())}
+                  >
+                    <IconCheck size={16} />
+                    {editingId ? "Save anyway" : "Add anyway"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => setDuplicate(null)}
+                  >
+                    Keep editing
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="form-actions">
               <button type="button" className="btn btn-ghost" onClick={closeModal}>
