@@ -1361,3 +1361,98 @@ textarea {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- dark mode (Day 9) ---------- */
+/* The toggle sets data-theme="dark" on <html>; everything below re-skins
+   the same components by overriding the design tokens plus the few
+   surfaces that hard-code a white background. */
+
+html[data-theme="dark"] {
+  --indigo: #818cf8;
+  --indigo-deep: #a5b4fc;
+  --violet: #a78bfa;
+  --amber: #fbbf24;
+  --amber-deep: #f59e0b;
+  --ink: #eceaff;
+  --ink-soft: #b9b4dd;
+  --ink-faint: #8f8ab5;
+  --line: rgba(165, 180, 252, 0.22);
+  --bg: #12101f;
+  --card: rgba(34, 30, 62, 0.82);
+  --card-solid: #1d1a38;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 16px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5), 0 24px 64px rgba(0, 0, 0, 0.55);
+  color-scheme: dark;
+}
+
+html[data-theme="dark"] body {
+  background:
+    radial-gradient(720px 480px at 85% -10%, rgba(124, 58, 237, 0.28), transparent 60%),
+    radial-gradient(640px 460px at -10% 20%, rgba(79, 70, 229, 0.26), transparent 60%),
+    radial-gradient(560px 420px at 55% 110%, rgba(245, 158, 11, 0.12), transparent 60%),
+    linear-gradient(180deg, #141126 0%, #100e20 55%, #0c0a18 100%);
+  background-attachment: fixed;
+}
+
+html[data-theme="dark"] ::selection {
+  background: rgba(129, 140, 248, 0.35);
+}
+
+/* Surfaces that hard-code white in the light theme. */
+html[data-theme="dark"] .btn-ghost,
+html[data-theme="dark"] .icon-btn,
+html[data-theme="dark"] .chip,
+html[data-theme="dark"] .salary-stat,
+html[data-theme="dark"] .salary-empty,
+html[data-theme="dark"] .badge-type,
+html[data-theme="dark"] .notes,
+html[data-theme="dark"] .prep {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+html[data-theme="dark"] .btn-ghost:hover,
+html[data-theme="dark"] .icon-btn:hover,
+html[data-theme="dark"] .chip:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+html[data-theme="dark"] .search,
+html[data-theme="dark"] .select,
+html[data-theme="dark"] .modal {
+  background: var(--card-solid);
+}
+
+html[data-theme="dark"] .field input,
+html[data-theme="dark"] .field select,
+html[data-theme="dark"] .field textarea {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+html[data-theme="dark"] .field input:focus,
+html[data-theme="dark"] .field select:focus,
+html[data-theme="dark"] .field textarea:focus {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+/* Card borders were near-white for the glass look; soften them. */
+html[data-theme="dark"] .stat,
+html[data-theme="dark"] .charts,
+html[data-theme="dark"] .salary,
+html[data-theme="dark"] .due-week,
+html[data-theme="dark"] .filters,
+html[data-theme="dark"] .app-card {
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+/* Amber/rose text tuned for light backgrounds needs lifting on dark. */
+html[data-theme="dark"] .dup-warning,
+html[data-theme="dark"] .dup-body {
+  color: #fcd34d;
+}
+
+html[data-theme="dark"] .field-error,
+html[data-theme="dark"] .form-error,
+html[data-theme="dark"] .field label .req {
+  color: #fda4af;
+}
