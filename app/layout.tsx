@@ -22,8 +22,20 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${sora.variable} ${jakarta.variable}`}>
-      <body>{children}</body>
+    <html
+      lang="en"
+      className={`${sora.variable} ${jakarta.variable}`}
+      suppressHydrationWarning
+    >
+      <body>
+        {/* Day 9 — set the saved/system theme before first paint (no flash). */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem("hiretrack:theme:v1");if(t!=="dark"&&t!=="light"){t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}document.documentElement.dataset.theme=t;}catch(e){}})();`,
+          }}
+        />
+        {children}
+      </body>
     </html>
   );
 }
