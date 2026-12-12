@@ -71,6 +71,9 @@ interface Draft {
 /* ---------------- constants ---------------- */
 
 const STORAGE_KEY = "hiretrack:applications:v1";
+/* Day 9 — theme preference lives beside the application data. */
+const THEME_KEY = "hiretrack:theme:v1";
+type Theme = "light" | "dark";
 
 const STATUS_CLASS: Record<Status, string> = {
   Wishlist: "badge-wishlist",
@@ -435,6 +438,27 @@ const IconChevron = ({ size = 16 }: { size?: number }) => (
   </Icon>
 );
 
+/* Day 9 — theme toggle icons. */
+const IconMoon = ({ size = 18 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+  </Icon>
+);
+
+const IconSun = ({ size = 18 }: { size?: number }) => (
+  <Icon size={size}>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2" />
+    <path d="M12 20v2" />
+    <path d="m4.93 4.93 1.41 1.41" />
+    <path d="m17.66 17.66 1.41 1.41" />
+    <path d="M2 12h2" />
+    <path d="M20 12h2" />
+    <path d="m6.34 17.66-1.41 1.41" />
+    <path d="m19.07 4.93-1.41 1.41" />
+  </Icon>
+);
+
 /* ---------------- page ---------------- */
 
 export default function Home() {
@@ -456,12 +480,29 @@ export default function Home() {
   const [expandedPrepId, setExpandedPrepId] = useState<string | null>(null);
   /* "today" is set after mount: reading the clock during render breaks prerendering. */
   const [today, setToday] = useState("");
+  /* Day 9 — starts light for prerendering; the saved/system choice is
+     applied on mount (layout.tsx also sets it before first paint). */
+  const [theme, setTheme] = useState<Theme>("light");
 
   /* Load from localStorage once, after mount (avoids hydration mismatch).
      Runs in a timeout callback so state updates happen outside the effect body. */
   useEffect(() => {
     const id = window.setTimeout(() => {
       setToday(todayStr());
+      /* Day 9 — saved theme wins; otherwise follow the system. */
+      try {
+        const saved = window.localStorage.getItem(THEME_KEY);
+        const initial: Theme =
+          saved === "dark" || saved === "light"
+            ? saved
+            : window.matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light";
+        setTheme(initial);
+        document.documentElement.dataset.theme = initial;
+      } catch {
+        /* Storage unavailable: stay on the light theme. */
+      }
       try {
         const raw = window.localStorage.getItem(STORAGE_KEY);
         if (raw) {
@@ -500,6 +541,18 @@ export default function Home() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [modalOpen]);
+
+  /* Day 9 — flip the theme, apply it to <html>, and remember it. */
+  const toggleTheme = () => {
+    const next: Theme = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    try {
+      window.localStorage.setItem(THEME_KEY, next);
+    } catch {
+      /* Storage unavailable: the theme still applies for this session. */
+    }
+  };
 
   const stats = useMemo(() => {
     const total = apps.length;
@@ -833,6 +886,16 @@ export default function Home() {
           </div>
         </div>
         <div className="header-actions">
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={toggleTheme}
+            aria-pressed={theme === "dark"}
+            title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          >
+            {theme === "dark" ? <IconSun size={18} /> : <IconMoon size={18} />}
+            {theme === "dark" ? "Light" : "Dark"}
+          </button>
           <button
             type="button"
             className="btn btn-ghost"
