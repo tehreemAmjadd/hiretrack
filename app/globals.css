@@ -745,6 +745,60 @@ textarea {
   box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15);
 }
 
+/* ---------- search history (Day 10) ---------- */
+
+.search-history {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.search-history-label {
+  color: var(--ink-faint);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.history-chip {
+  border: 1px dashed var(--line);
+  background: transparent;
+  color: var(--ink-soft);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 0.87rem;
+  font-weight: 600;
+  transition: all 0.15s ease;
+}
+
+.history-chip:hover {
+  color: var(--indigo-deep);
+  border-color: var(--indigo);
+  transform: translateY(-1px);
+}
+
+.history-chip.active {
+  background: rgba(79, 70, 229, 0.12);
+  border-style: solid;
+  border-color: var(--indigo);
+  color: var(--indigo-deep);
+}
+
+.history-clear {
+  border: none;
+  background: transparent;
+  color: var(--ink-faint);
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 6px 4px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.history-clear:hover {
+  color: var(--indigo-deep);
+}
+
 .chips {
   display: flex;
   gap: 8px;
