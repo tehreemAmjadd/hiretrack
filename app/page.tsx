@@ -74,6 +74,9 @@ const STORAGE_KEY = "hiretrack:applications:v1";
 /* Day 9 — theme preference lives beside the application data. */
 const THEME_KEY = "hiretrack:theme:v1";
 type Theme = "light" | "dark";
+/* Day 10 — the last few searches, remembered beside the other data. */
+const SEARCH_HISTORY_KEY = "hiretrack:search-history:v1";
+const MAX_SEARCH_HISTORY = 5;
 
 const STATUS_CLASS: Record<Status, string> = {
   Wishlist: "badge-wishlist",
@@ -465,6 +468,8 @@ export default function Home() {
   const [apps, setApps] = useState<Application[]>(SEED);
   const [loaded, setLoaded] = useState(false);
   const [search, setSearch] = useState("");
+  /* Day 10 — recent searches, newest first, one click to re-run. */
+  const [searchHistory, setSearchHistory] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState<Status | "All">("All");
   const [typeFilter, setTypeFilter] = useState<JobType | "All">("All");
   const [sortBy, setSortBy] = useState<SortOption>("newest");
@@ -517,6 +522,24 @@ export default function Home() {
       } catch {
         /* Corrupt storage: keep the seed data. */
       }
+      /* Day 10 — restore recent searches; keep only clean strings. */
+      try {
+        const rawHistory = window.localStorage.getItem(SEARCH_HISTORY_KEY);
+        if (rawHistory) {
+          const parsedHistory = JSON.parse(rawHistory) as unknown;
+          if (Array.isArray(parsedHistory)) {
+            setSearchHistory(
+              parsedHistory
+                .filter((item): item is string => typeof item === "string")
+                .map((item) => item.trim())
+                .filter(Boolean)
+                .slice(0, MAX_SEARCH_HISTORY),
+            );
+          }
+        }
+      } catch {
+        /* Corrupt storage: start with no search history. */
+      }
       setLoaded(true);
     }, 0);
     return () => window.clearTimeout(id);
@@ -551,6 +574,35 @@ export default function Home() {
       window.localStorage.setItem(THEME_KEY, next);
     } catch {
       /* Storage unavailable: the theme still applies for this session. */
+    }
+  };
+
+  /* Day 10 — remember a finished search (Enter or leaving the field),
+     never every keystroke. Newest first, duplicates move to the front,
+     and only the last five are kept. */
+  const rememberSearch = (value: string) => {
+    const term = value.trim();
+    if (term.length < 2) return;
+    setSearchHistory((prev) => {
+      const next = [
+        term,
+        ...prev.filter((item) => item.toLowerCase() !== term.toLowerCase()),
+      ].slice(0, MAX_SEARCH_HISTORY);
+      try {
+        window.localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next));
+      } catch {
+        /* Storage unavailable: history still works for this session. */
+      }
+      return next;
+    });
+  };
+
+  const clearSearchHistory = () => {
+    setSearchHistory([]);
+    try {
+      window.localStorage.removeItem(SEARCH_HISTORY_KEY);
+    } catch {
+      /* Storage unavailable: the in-memory list is already cleared. */
     }
   };
 
@@ -1121,6 +1173,10 @@ export default function Home() {
               placeholder="Search by company or role…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") rememberSearch(search);
+              }}
+              onBlur={() => rememberSearch(search)}
               aria-label="Search by company or role"
             />
           </label>
@@ -1149,6 +1205,35 @@ export default function Home() {
             <option value="followup">Follow-up date</option>
           </select>
         </div>
+        {searchHistory.length > 0 && (
+          <div className="search-history" aria-label="Recent searches">
+            <span className="search-history-label">Recent:</span>
+            {searchHistory.map((term) => (
+              <button
+                key={term.toLowerCase()}
+                type="button"
+                className={`history-chip ${
+                  search.trim().toLowerCase() === term.toLowerCase()
+                    ? "active"
+                    : ""
+                }`}
+                onClick={() => {
+                  setSearch(term);
+                  rememberSearch(term);
+                }}
+              >
+                {term}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="history-clear"
+              onClick={clearSearchHistory}
+            >
+              Clear
+            </button>
+          </div>
+        )}
         <div className="chips" role="group" aria-label="Filter by status">
           <button
             type="button"
