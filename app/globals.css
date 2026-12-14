@@ -1510,3 +1510,25 @@ html[data-theme="dark"] .form-error,
 html[data-theme="dark"] .field label .req {
   color: #fda4af;
 }
+
+/* Day 11 — backup / restore feedback line under the header. */
+.backup-notice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: 0.75rem;
+  background: rgba(16, 185, 129, 0.12);
+  color: inherit;
+  font-size: 0.9rem;
+}
+.backup-notice-close {
+  margin-left: auto;
+  display: inline-flex;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0.15rem;
+}
