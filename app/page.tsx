@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import StatusCharts, { type StatusCount } from "./StatusCharts";
 
 /* ---------------- types ---------------- */
@@ -101,6 +101,37 @@ function normalizePrep(prep: unknown): InterviewPrep {
     research: p.research === true,
     questions: p.questions === true,
     thankYou: p.thankYou === true,
+  };
+}
+
+/* Day 11 — validate one entry from a backup file. Anything that does not
+   look like an application is dropped; missing fields get safe defaults
+   instead of rejecting the whole restore. */
+function normalizeImported(raw: unknown): Application | null {
+  if (!raw || typeof raw !== "object") return null;
+  const a = raw as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  const company = str(a.company).trim();
+  const role = str(a.role).trim();
+  if (!company || !role) return null;
+  return {
+    id: str(a.id) || newId(),
+    company,
+    role,
+    location: str(a.location),
+    jobType: (JOB_TYPES as readonly string[]).includes(str(a.jobType))
+      ? (str(a.jobType) as JobType)
+      : "Remote",
+    salary: str(a.salary),
+    status: (STATUSES as readonly string[]).includes(str(a.status))
+      ? (str(a.status) as Status)
+      : "Wishlist",
+    dateApplied: str(a.dateApplied),
+    followUpDate: str(a.followUpDate),
+    jobLink: str(a.jobLink),
+    notes: str(a.notes),
+    createdAt: typeof a.createdAt === "number" ? a.createdAt : Date.now(),
+    prep: normalizePrep(a.prep),
   };
 }
 
@@ -318,6 +349,14 @@ const IconDownload = ({ size = 18 }: { size?: number }) => (
   </Icon>
 );
 
+const IconUpload = ({ size = 18 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M12 16V4" />
+    <path d="m6 10 6-6 6 6" />
+    <path d="M4 20h16" />
+  </Icon>
+);
+
 const IconSearch = ({ size = 18 }: { size?: number }) => (
   <Icon size={size}>
     <circle cx="11" cy="11" r="8" />
@@ -488,6 +527,9 @@ export default function Home() {
   /* Day 9 — starts light for prerendering; the saved/system choice is
      applied on mount (layout.tsx also sets it before first paint). */
   const [theme, setTheme] = useState<Theme>("light");
+  /* Day 11 — backup restore feedback + the hidden file picker. */
+  const [backupNotice, setBackupNotice] = useState("");
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   /* Load from localStorage once, after mount (avoids hydration mismatch).
      Runs in a timeout callback so state updates happen outside the effect body. */
@@ -895,6 +937,66 @@ export default function Home() {
     URL.revokeObjectURL(url);
   }
 
+  /* Day 11 — full JSON backup of every application (not just the filtered
+     view): localStorage is the only store, so this file is the safety net
+     if browser data is cleared or she moves to another device. */
+  function exportBackup() {
+    const payload = {
+      app: "hiretrack",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      applications: apps,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `hiretrack-backup-${todayStr()}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setBackupNotice(
+      `Backup downloaded — ${apps.length} application${apps.length === 1 ? "" : "s"} saved to the file.`,
+    );
+  }
+
+  /* Day 11 — restore merges instead of replacing: entries whose company +
+     role already exist are skipped, so importing twice changes nothing. */
+  async function importBackup(file: File) {
+    try {
+      const parsed = JSON.parse(await file.text()) as unknown;
+      const list = Array.isArray(parsed)
+        ? parsed
+        : (parsed as { applications?: unknown })?.applications;
+      if (!Array.isArray(list)) {
+        setBackupNotice("That file is not a HireTrack backup — nothing was imported.");
+        return;
+      }
+      const incoming = list
+        .map(normalizeImported)
+        .filter((a): a is Application => a !== null);
+      if (incoming.length === 0) {
+        setBackupNotice("No valid applications found in that file — nothing was imported.");
+        return;
+      }
+      const key = (a: Application) =>
+        `${a.company.trim().toLowerCase()}|${a.role.trim().toLowerCase()}`;
+      const existing = new Set(apps.map(key));
+      const fresh = incoming.filter((a) => !existing.has(key(a)));
+      if (fresh.length > 0) setApps((prev) => [...fresh, ...prev]);
+      const skipped = incoming.length - fresh.length;
+      setBackupNotice(
+        `Imported ${fresh.length} application${fresh.length === 1 ? "" : "s"}` +
+          (skipped > 0 ? `, skipped ${skipped} already tracked.` : "."),
+      );
+    } catch {
+      setBackupNotice("Could not read that file — nothing was imported.");
+    }
+  }
+
   function followUpText(app: Application): { text: string; cls: string } {
     if (!app.followUpDate) {
       return { text: "No follow-up scheduled", cls: "followup none" };
@@ -962,12 +1064,56 @@ export default function Home() {
             <IconDownload size={18} />
             Export CSV
           </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={exportBackup}
+            disabled={apps.length === 0}
+            title="Download a full JSON backup of every application"
+          >
+            <IconDownload size={18} />
+            Backup
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => importInputRef.current?.click()}
+            title="Restore applications from a HireTrack backup file (merges, skips duplicates)"
+          >
+            <IconUpload size={18} />
+            Restore
+          </button>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept="application/json,.json"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void importBackup(file);
+              e.target.value = "";
+            }}
+          />
           <button type="button" className="btn btn-amber" onClick={openAdd}>
             <IconPlus size={18} />
             Add application
           </button>
         </div>
       </header>
+
+      {backupNotice && (
+        <p className="backup-notice" role="status">
+          {backupNotice}
+          <button
+            type="button"
+            className="backup-notice-close"
+            onClick={() => setBackupNotice("")}
+            aria-label="Dismiss"
+          >
+            <IconX size={14} />
+          </button>
+        </p>
+      )}
 
       {/* ---------- stats ---------- */}
       <section className="stats" aria-label="Application statistics">
