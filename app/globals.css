@@ -1532,3 +1532,15 @@ html[data-theme="dark"] .field label .req {
   cursor: pointer;
   padding: 0.15rem;
 }
+
+/* ---------- quick follow-up actions (Day 12) ---------- */
+.followup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.btn-small {
+  padding: 7px 12px;
+  font-size: 0.85rem;
+}
