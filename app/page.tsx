@@ -226,6 +226,16 @@ function daysBetween(fromIso: string, toIso: string): number {
   return Math.round((to - from) / 86400000);
 }
 
+/* Day 12 — shift an ISO date by whole days (UTC math, so month and
+   year boundaries and DST never skew the result). */
+function addDays(iso: string, days: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${dt.getUTCFullYear()}-${mm}-${dd}`;
+}
+
 function newId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return crypto.randomUUID();
@@ -529,6 +539,7 @@ export default function Home() {
   const [theme, setTheme] = useState<Theme>("light");
   /* Day 11 — backup restore feedback + the hidden file picker. */
   const [backupNotice, setBackupNotice] = useState("");
+  const [followUpNotice, setFollowUpNotice] = useState("");
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   /* Load from localStorage once, after mount (avoids hydration mismatch).
@@ -997,6 +1008,35 @@ export default function Home() {
     }
   }
 
+  /* Day 12 — one-tap follow-up actions, so acting on a due follow-up
+     never means opening the edit form just to move a date.
+     "Followed up" schedules the next nudge a week from today;
+     "Snooze" pushes the current date out by 3 days (from today when
+     it is already overdue, so a snooze always lands in the future). */
+  function markFollowedUp(app: Application) {
+    const next = addDays(todayStr(), 7);
+    setApps((prev) =>
+      prev.map((a) => (a.id === app.id ? { ...a, followUpDate: next } : a)),
+    );
+    setFollowUpNotice(
+      `Followed up with ${app.company} — next follow-up set for ${fmtDate(next)}.`,
+    );
+  }
+
+  function snoozeFollowUp(app: Application) {
+    const base =
+      app.followUpDate && app.followUpDate > todayStr()
+        ? app.followUpDate
+        : todayStr();
+    const next = addDays(base, 3);
+    setApps((prev) =>
+      prev.map((a) => (a.id === app.id ? { ...a, followUpDate: next } : a)),
+    );
+    setFollowUpNotice(
+      `${app.company} follow-up snoozed to ${fmtDate(next)}.`,
+    );
+  }
+
   function followUpText(app: Application): { text: string; cls: string } {
     if (!app.followUpDate) {
       return { text: "No follow-up scheduled", cls: "followup none" };
@@ -1298,6 +1338,21 @@ export default function Home() {
         )}
       </section>
 
+      {followUpNotice && (
+        <div className="backup-notice" role="status">
+          <IconCheck size={16} />
+          <span>{followUpNotice}</span>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setFollowUpNotice("")}
+            aria-label="Dismiss"
+          >
+            <IconX size={16} />
+          </button>
+        </div>
+      )}
+
       {/* ---------- overdue alert ---------- */}
       {overdue.length > 0 && (
         <div className="alert" role="alert">
@@ -1496,6 +1551,30 @@ export default function Home() {
                   <IconClock size={16} />
                   {fu.text}
                 </div>
+
+                {/* ---------- quick follow-up actions (Day 12) ---------- */}
+                {app.followUpDate &&
+                  app.status !== "Offer" &&
+                  app.status !== "Rejected" && (
+                    <div className="followup-actions">
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-small"
+                        onClick={() => markFollowedUp(app)}
+                      >
+                        <IconCheck size={16} />
+                        Followed up — next in 7 days
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-small"
+                        onClick={() => snoozeFollowUp(app)}
+                      >
+                        <IconClock size={16} />
+                        Snooze 3 days
+                      </button>
+                    </div>
+                  )}
 
                 {app.notes && <p className="notes">{app.notes}</p>}
 
