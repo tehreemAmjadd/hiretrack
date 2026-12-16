@@ -77,6 +77,9 @@ type Theme = "light" | "dark";
 /* Day 10 — the last few searches, remembered beside the other data. */
 const SEARCH_HISTORY_KEY = "hiretrack:search-history:v1";
 const MAX_SEARCH_HISTORY = 5;
+/* Day 13 — weekly application goal, remembered beside the other data. */
+const WEEKLY_GOAL_KEY = "hiretrack:weekly-goal:v1";
+const DEFAULT_WEEKLY_GOAL = 5;
 
 const STATUS_CLASS: Record<Status, string> = {
   Wishlist: "badge-wishlist",
@@ -540,6 +543,8 @@ export default function Home() {
   /* Day 11 — backup restore feedback + the hidden file picker. */
   const [backupNotice, setBackupNotice] = useState("");
   const [followUpNotice, setFollowUpNotice] = useState("");
+  /* Day 13 — applications to send in any rolling 7-day window. */
+  const [weeklyGoal, setWeeklyGoal] = useState(DEFAULT_WEEKLY_GOAL);
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   /* Load from localStorage once, after mount (avoids hydration mismatch).
@@ -592,6 +597,15 @@ export default function Home() {
         }
       } catch {
         /* Corrupt storage: start with no search history. */
+      }
+      /* Day 13 — restore the weekly goal; ignore anything out of range. */
+      try {
+        const savedGoal = Number(window.localStorage.getItem(WEEKLY_GOAL_KEY));
+        if (Number.isInteger(savedGoal) && savedGoal >= 1 && savedGoal <= 30) {
+          setWeeklyGoal(savedGoal);
+        }
+      } catch {
+        /* Corrupt storage: keep the default goal. */
       }
       setLoaded(true);
     }, 0);
@@ -703,6 +717,28 @@ export default function Home() {
         return a.dateApplied < b.dateApplied ? 1 : -1;
       });
   }, [apps, today]);
+
+  /* Day 13 — weekly goal progress. Counts real applications (never the
+     sample rows, never Wishlist) whose date applied falls in the last
+     7 days including today, so the window rolls forward every day. */
+  const appliedThisWeek = useMemo(() => {
+    if (!today) return 0;
+    return apps.filter((a) => {
+      if (a.isSample || a.status === "Wishlist" || !a.dateApplied) return false;
+      const diff = daysBetween(a.dateApplied, today);
+      return diff >= 0 && diff <= 6;
+    }).length;
+  }, [apps, today]);
+
+  const changeWeeklyGoal = (next: number) => {
+    const clamped = Math.min(30, Math.max(1, next));
+    setWeeklyGoal(clamped);
+    try {
+      window.localStorage.setItem(WEEKLY_GOAL_KEY, String(clamped));
+    } catch {
+      /* Storage unavailable: the goal still applies for this session. */
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1206,6 +1242,56 @@ export default function Home() {
           </div>
           <span className="stat-value">{stats.responseRate}%</span>
           <span className="stat-sub">of applied roles got a reply</span>
+        </div>
+      </section>
+
+      {/* ---------- weekly application goal (Day 13) ---------- */}
+      <section className="weekly-goal" aria-label="Weekly application goal">
+        <div className="weekly-goal-head">
+          <div>
+            <h2>Weekly goal</h2>
+            <p>
+              {appliedThisWeek >= weeklyGoal
+                ? `Goal reached — ${appliedThisWeek} application${appliedThisWeek === 1 ? "" : "s"} in the last 7 days.`
+                : `${appliedThisWeek} of ${weeklyGoal} applications in the last 7 days — ${weeklyGoal - appliedThisWeek} to go.`}
+            </p>
+          </div>
+          <div className="weekly-goal-controls" aria-label="Set weekly goal">
+            <button
+              type="button"
+              className="btn btn-ghost btn-small"
+              onClick={() => changeWeeklyGoal(weeklyGoal - 1)}
+              disabled={weeklyGoal <= 1}
+              aria-label="Lower weekly goal"
+            >
+              −
+            </button>
+            <span className="weekly-goal-value">{weeklyGoal}/week</span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-small"
+              onClick={() => changeWeeklyGoal(weeklyGoal + 1)}
+              disabled={weeklyGoal >= 30}
+              aria-label="Raise weekly goal"
+            >
+              +
+            </button>
+          </div>
+        </div>
+        <div
+          className="weekly-goal-track"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={weeklyGoal}
+          aria-valuenow={Math.min(appliedThisWeek, weeklyGoal)}
+          aria-label={`${appliedThisWeek} of ${weeklyGoal} applications this week`}
+        >
+          <span
+            className="weekly-goal-fill"
+            style={{
+              width: `${Math.min(100, (appliedThisWeek / weeklyGoal) * 100)}%`,
+            }}
+          />
         </div>
       </section>
 
