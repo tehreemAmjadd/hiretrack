@@ -1579,3 +1579,37 @@ html[data-theme="dark"] .field label .req {
   transition: width 0.35s ease;
 }
 html[data-theme="dark"] .weekly-goal { border-color: rgba(255, 255, 255, 0.09); }
+
+/* ---------- application activity (Day 14) ---------- */
+.activity {
+  margin: 0 0 1rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 1rem;
+  background: var(--card, rgba(255, 255, 255, 0.65));
+}
+.activity-days {
+  display: grid;
+  grid-template-columns: repeat(14, 1fr);
+  gap: 4px;
+  margin-top: 0.85rem;
+}
+.activity-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+}
+.activity-count { min-height: 0.9rem; font-weight: 700; }
+.activity-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: rgba(99, 102, 241, 0.16);
+}
+.activity-day-active .activity-dot {
+  background: linear-gradient(135deg, #6366f1, #f59e0b);
+}
+.activity-label { opacity: 0.65; }
+html[data-theme="dark"] .activity { border-color: rgba(255, 255, 255, 0.09); }
