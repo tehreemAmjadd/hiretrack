@@ -730,6 +730,31 @@ export default function Home() {
     }).length;
   }, [apps, today]);
 
+  /* Day 14 — application activity, last 14 days. Same counting rule as
+     the weekly goal (real applications only, never sample rows or
+     Wishlist), one bucket per day, oldest first. The streak counts
+     consecutive active days ending today — or yesterday, so it does
+     not reset to zero just because today has no application yet. */
+  const activity = useMemo(() => {
+    if (!today) return { days: [], streak: 0, total: 0 };
+    const counts = new Map<string, number>();
+    for (const a of apps) {
+      if (a.isSample || a.status === "Wishlist" || !a.dateApplied) continue;
+      counts.set(a.dateApplied, (counts.get(a.dateApplied) ?? 0) + 1);
+    }
+    const days = Array.from({ length: 14 }, (_, i) => {
+      const date = addDays(today, i - 13);
+      return { date, count: counts.get(date) ?? 0 };
+    });
+    let streak = 0;
+    let cursor = (counts.get(today) ?? 0) > 0 ? today : addDays(today, -1);
+    while ((counts.get(cursor) ?? 0) > 0) {
+      streak += 1;
+      cursor = addDays(cursor, -1);
+    }
+    return { days, streak, total: days.reduce((sum, d) => sum + d.count, 0) };
+  }, [apps, today]);
+
   const changeWeeklyGoal = (next: number) => {
     const clamped = Math.min(30, Math.max(1, next));
     setWeeklyGoal(clamped);
@@ -1292,6 +1317,33 @@ export default function Home() {
               width: `${Math.min(100, (appliedThisWeek / weeklyGoal) * 100)}%`,
             }}
           />
+        </div>
+      </section>
+
+      {/* ---------- application activity (Day 14) ---------- */}
+      <section className="activity" aria-label="Application activity">
+        <div className="weekly-goal-head">
+          <div>
+            <h2>Application activity</h2>
+            <p>
+              {activity.total === 0
+                ? "No applications in the last 14 days yet — today is a good day to start the streak."
+                : `${activity.total} application${activity.total === 1 ? "" : "s"} in the last 14 days${activity.streak > 0 ? ` — ${activity.streak}-day streak` : ""}.`}
+            </p>
+          </div>
+        </div>
+        <div className="activity-days">
+          {activity.days.map((d) => (
+            <div
+              key={d.date}
+              className={`activity-day${d.count > 0 ? " activity-day-active" : ""}`}
+              title={`${d.date}: ${d.count} application${d.count === 1 ? "" : "s"}`}
+            >
+              <span className="activity-count">{d.count > 0 ? d.count : ""}</span>
+              <span className="activity-dot" aria-hidden="true" />
+              <span className="activity-label">{d.date.slice(8)}</span>
+            </div>
+          ))}
         </div>
       </section>
 
