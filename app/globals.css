@@ -1613,3 +1613,22 @@ html[data-theme="dark"] .weekly-goal { border-color: rgba(255, 255, 255, 0.09); 
 }
 .activity-label { opacity: 0.65; }
 html[data-theme="dark"] .activity { border-color: rgba(255, 255, 255, 0.09); }
+
+/* ---------- waiting longest (Day 15) ---------- */
+.waiting {
+  margin: 0 0 1rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 1rem;
+  background: var(--card, rgba(255, 255, 255, 0.65));
+}
+.waiting-list { list-style: none; margin: 0.85rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+.waiting-item {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem;
+  padding: 0.6rem 0.75rem; border-radius: 0.75rem;
+  background: rgba(99, 102, 241, 0.08);
+}
+.waiting-main { flex: 1 1 220px; display: flex; flex-direction: column; }
+.waiting-sub { opacity: 0.75; font-size: 0.85rem; }
+.waiting-days { font-weight: 700; white-space: nowrap; }
+html[data-theme="dark"] .waiting { border-color: rgba(255, 255, 255, 0.09); }
