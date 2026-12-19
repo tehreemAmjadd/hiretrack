@@ -755,6 +755,25 @@ export default function Home() {
     return { days, streak, total: days.reduce((sum, d) => sum + d.count, 0) };
   }, [apps, today]);
 
+  /* Day 15 — waiting longest. Real applications still sitting in
+     Applied or Screening 5+ days after applying, longest wait first,
+     so a quiet application never gets forgotten. Sample rows never
+     count, matching the weekly goal and activity rules. */
+  const waitingLongest = useMemo(() => {
+    if (!today) return [];
+    return apps
+      .filter(
+        (a) =>
+          !a.isSample &&
+          (a.status === "Applied" || a.status === "Screening") &&
+          a.dateApplied &&
+          daysBetween(a.dateApplied, today) >= 5,
+      )
+      .map((a) => ({ app: a, waiting: daysBetween(a.dateApplied, today) }))
+      .sort((x, y) => y.waiting - x.waiting)
+      .slice(0, 5);
+  }, [apps, today]);
+
   const changeWeeklyGoal = (next: number) => {
     const clamped = Math.min(30, Math.max(1, next));
     setWeeklyGoal(clamped);
@@ -1345,6 +1364,43 @@ export default function Home() {
             </div>
           ))}
         </div>
+      </section>
+
+      {/* ---------- waiting longest (Day 15) ---------- */}
+      <section className="waiting" aria-label="Waiting longest">
+        <div className="weekly-goal-head">
+          <div>
+            <h2>Waiting longest</h2>
+            <p>
+              {waitingLongest.length === 0
+                ? "Nothing has been waiting 5+ days in Applied or Screening. All caught up."
+                : "Applied 5+ days ago and still waiting — a short follow-up can restart the conversation."}
+            </p>
+          </div>
+        </div>
+        {waitingLongest.length > 0 && (
+          <ul className="waiting-list">
+            {waitingLongest.map(({ app, waiting }) => (
+              <li key={app.id} className="waiting-item">
+                <span className="waiting-main">
+                  <strong>{app.company}</strong> — {app.role}
+                  <span className="waiting-sub">
+                    {app.status} · applied {fmtDate(app.dateApplied)}
+                  </span>
+                </span>
+                <span className="waiting-days">{waiting} days</span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-small"
+                  onClick={() => markFollowedUp(app)}
+                  aria-label={`Mark ${app.company} followed up, next follow-up in 7 days`}
+                >
+                  Followed up
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       {/* ---------- status charts (Day 2) ---------- */}
