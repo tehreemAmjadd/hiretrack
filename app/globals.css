@@ -1632,3 +1632,19 @@ html[data-theme="dark"] .activity { border-color: rgba(255, 255, 255, 0.09); }
 .waiting-sub { opacity: 0.75; font-size: 0.85rem; }
 .waiting-days { font-weight: 700; white-space: nowrap; }
 html[data-theme="dark"] .waiting { border-color: rgba(255, 255, 255, 0.09); }
+
+/* ---------- pipeline conversion (Day 16) ---------- */
+.pipeline {
+  margin: 0 0 1rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 1rem;
+  background: var(--card, rgba(255, 255, 255, 0.65));
+}
+.pipeline-list { list-style: none; margin: 0.85rem 0 0; padding: 0; display: grid; gap: 0.55rem; }
+.pipeline-row { display: flex; align-items: center; gap: 0.75rem; }
+.pipeline-label { flex: 0 0 5.5rem; font-weight: 600; }
+.pipeline-track { flex: 1; height: 0.65rem; border-radius: 999px; background: rgba(99, 102, 241, 0.14); overflow: hidden; }
+.pipeline-fill { display: block; height: 100%; border-radius: inherit; background: rgba(99, 102, 241, 0.85); }
+.pipeline-value { flex: 0 0 4.5rem; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+html[data-theme="dark"] .pipeline { border-color: rgba(255, 255, 255, 0.09); }
