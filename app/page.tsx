@@ -774,6 +774,27 @@ export default function Home() {
       .slice(0, 5);
   }, [apps, today]);
 
+  /* Day 16 — pipeline conversion. Real applications only (never sample
+     rows, never Wishlist). Current status implies the stages reached:
+     Screening/Interview/Offer passed the earlier stages. Rejected counts
+     as applied only, since the stage it reached is not recorded. */
+  const pipeline = useMemo(() => {
+    const real = apps.filter((a) => !a.isSample && a.status !== "Wishlist");
+    const reached = (stages: Status[]) =>
+      real.filter((a) => stages.includes(a.status)).length;
+    const applied = real.length;
+    const stages = [
+      { label: "Applied", count: applied },
+      { label: "Screening", count: reached(["Screening", "Interview", "Offer"]) },
+      { label: "Interview", count: reached(["Interview", "Offer"]) },
+      { label: "Offer", count: reached(["Offer"]) },
+    ];
+    return stages.map((stage) => ({
+      ...stage,
+      rate: applied === 0 ? 0 : Math.round((stage.count / applied) * 100),
+    }));
+  }, [apps]);
+
   const changeWeeklyGoal = (next: number) => {
     const clamped = Math.min(30, Math.max(1, next));
     setWeeklyGoal(clamped);
@@ -1397,6 +1418,42 @@ export default function Home() {
                 >
                   Followed up
                 </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* ---------- pipeline conversion (Day 16) ---------- */}
+      <section className="pipeline" aria-label="Pipeline conversion">
+        <div className="weekly-goal-head">
+          <div>
+            <h2>Pipeline conversion</h2>
+            <p>
+              {pipeline[0].count === 0
+                ? "Add a real application and your conversion rates will appear here."
+                : "How far your real applications get, stage by stage."}
+            </p>
+          </div>
+        </div>
+        {pipeline[0].count > 0 && (
+          <ul className="pipeline-list">
+            {pipeline.map((stage) => (
+              <li key={stage.label} className="pipeline-row">
+                <span className="pipeline-label">{stage.label}</span>
+                <span
+                  className="pipeline-track"
+                  role="img"
+                  aria-label={`${stage.label}: ${stage.count} of ${pipeline[0].count}, ${stage.rate} percent`}
+                >
+                  <span
+                    className="pipeline-fill"
+                    style={{ width: `${stage.rate}%` }}
+                  />
+                </span>
+                <span className="pipeline-value">
+                  {stage.count} · {stage.rate}%
+                </span>
               </li>
             ))}
           </ul>
