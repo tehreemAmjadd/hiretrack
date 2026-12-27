@@ -1648,3 +1648,25 @@ html[data-theme="dark"] .waiting { border-color: rgba(255, 255, 255, 0.09); }
 .pipeline-fill { display: block; height: 100%; border-radius: inherit; background: rgba(99, 102, 241, 0.85); }
 .pipeline-value { flex: 0 0 4.5rem; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 html[data-theme="dark"] .pipeline { border-color: rgba(255, 255, 255, 0.09); }
+
+/* ---------- cloud sync status (Day 17) ---------- */
+.sync-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sync-dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--ink-faint); }
+.sync-on .sync-dot { background: #16a34a; }
+.sync-loading .sync-dot { background: var(--amber); }
+.sync-error { color: #b91c1c; }
+.sync-error .sync-dot { background: #dc2626; }
+html[data-theme="dark"] .sync-status { border-color: rgba(255, 255, 255, 0.12); }
+html[data-theme="dark"] .sync-error { color: #fca5a5; }
