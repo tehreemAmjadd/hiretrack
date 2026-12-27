@@ -2,6 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import StatusCharts, { type StatusCount } from "./StatusCharts";
+/* Day 17 — optional Supabase cloud sync (see lib/supabaseSync.ts).
+   Without the env vars these are no-ops and localStorage rules alone. */
+import {
+  fetchApplications,
+  isSupabaseConfigured,
+  pushApplications,
+} from "../lib/supabaseSync";
 
 /* ---------------- types ---------------- */
 
@@ -546,6 +553,18 @@ export default function Home() {
   /* Day 13 — applications to send in any rolling 7-day window. */
   const [weeklyGoal, setWeeklyGoal] = useState(DEFAULT_WEEKLY_GOAL);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  /* Day 17 — cloud sync status for the header indicator:
+     "off" = no env vars, localStorage only. "loading" = first cloud
+     read still running. "on" = cloud and app agree. "error" = the
+     cloud could not be reached; local data is kept, nothing is lost. */
+  const [syncStatus, setSyncStatus] = useState<
+    "off" | "loading" | "on" | "error"
+  >(isSupabaseConfigured ? "loading" : "off");
+  /* Pushes stay locked until the first cloud read has finished, so the
+     seed/local list can never overwrite the cloud before we have seen it. */
+  const [cloudReady, setCloudReady] = useState(false);
+  const appsRef = useRef<Application[]>(apps);
+  appsRef.current = apps;
 
   /* Load from localStorage once, after mount (avoids hydration mismatch).
      Runs in a timeout callback so state updates happen outside the effect body. */
@@ -621,6 +640,62 @@ export default function Home() {
       /* Storage full or unavailable: data still lives in memory. */
     }
   }, [apps, loaded]);
+
+  /* Day 17 — first cloud read, once local data is in.
+     Cloud has rows  -> cloud wins (it is the shared copy).
+     Cloud is empty  -> first run: upload the local list as-is.
+     Cloud fails     -> keep local data, show "Sync error", stay locked
+                        so a later edit cannot half-overwrite anything. */
+  useEffect(() => {
+    if (!loaded || !isSupabaseConfigured) return;
+    let cancelled = false;
+    void (async () => {
+      const cloud = await fetchApplications();
+      if (cancelled) return;
+      if (cloud === null) {
+        setSyncStatus("error");
+        return;
+      }
+      if (cloud.length > 0) {
+        /* Cloud rows go through the same validation as a restored
+           backup (Day 11); only the sample flag is re-attached after. */
+        const cleaned = cloud
+          .map((row): Application | null => {
+            const app = normalizeImported(row);
+            return app ? { ...app, isSample: row.isSample === true } : null;
+          })
+          .filter((a): a is Application => a !== null);
+        if (cleaned.length > 0) setApps(cleaned);
+        setCloudReady(true);
+        setSyncStatus("on");
+        return;
+      }
+      const uploaded = await pushApplications(appsRef.current);
+      if (cancelled) return;
+      if (uploaded) {
+        setCloudReady(true);
+        setSyncStatus("on");
+      } else {
+        setSyncStatus("error");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [loaded]);
+
+  /* Day 17 — push later changes to the cloud, debounced so typing in a
+     form or tapping checklist boxes sends one request, not twenty.
+     localStorage above already saved instantly; this is the slow copy. */
+  useEffect(() => {
+    if (!cloudReady) return;
+    const id = window.setTimeout(() => {
+      void pushApplications(appsRef.current).then((ok) =>
+        setSyncStatus(ok ? "on" : "error"),
+      );
+    }, 800);
+    return () => window.clearTimeout(id);
+  }, [apps, cloudReady]);
 
   /* Close the modal with Escape. */
   useEffect(() => {
@@ -1181,6 +1256,29 @@ export default function Home() {
           </div>
         </div>
         <div className="header-actions">
+          {/* Day 17 — is the cloud copy on, and is it healthy? */}
+          <span
+            className={`sync-status sync-${syncStatus}`}
+            role="status"
+            title={
+              syncStatus === "off"
+                ? "Supabase is not configured: data lives in this browser only"
+                : syncStatus === "loading"
+                  ? "Checking the cloud copy"
+                  : syncStatus === "on"
+                    ? "Applications sync to Supabase; localStorage is the offline cache"
+                    : "Cloud unreachable: your local data is safe in this browser"
+            }
+          >
+            <span className="sync-dot" aria-hidden="true" />
+            {syncStatus === "off"
+              ? "Cloud sync off"
+              : syncStatus === "loading"
+                ? "Syncing"
+                : syncStatus === "on"
+                  ? "Cloud sync on"
+                  : "Sync error"}
+          </span>
           <button
             type="button"
             className="btn btn-ghost"
@@ -1905,8 +2003,9 @@ export default function Home() {
       </section>
 
       <footer className="footer">
-        HireTrack stores everything in your browser (localStorage). No account,
-        no server — your data never leaves this device.
+        {isSupabaseConfigured
+          ? "HireTrack saves to your browser first, then syncs applications to your own Supabase project. No login yet — keep this local until auth lands."
+          : "HireTrack stores everything in your browser (localStorage). No account, no server — your data never leaves this device."}
       </footer>
 
       {/* ---------- add / edit modal ---------- */}
