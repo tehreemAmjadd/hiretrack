@@ -32,6 +32,9 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+# Day 17 — the blank template is safe (and useful) to commit;
+# .env.local with real keys stays ignored by the line above.
+!.env.example
 
 # vercel
 .vercel
