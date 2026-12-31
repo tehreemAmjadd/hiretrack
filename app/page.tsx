@@ -6,8 +6,13 @@ import StatusCharts, { type StatusCount } from "./StatusCharts";
    Without the env vars these are no-ops and localStorage rules alone. */
 import {
   fetchApplications,
+  getCurrentUser,
   isSupabaseConfigured,
+  onAuthChange,
   pushApplications,
+  signInWithGitHub,
+  signOut,
+  type AuthUser,
 } from "../lib/supabaseSync";
 
 /* ---------------- types ---------------- */
@@ -558,8 +563,12 @@ export default function Home() {
      read still running. "on" = cloud and app agree. "error" = the
      cloud could not be reached; local data is kept, nothing is lost. */
   const [syncStatus, setSyncStatus] = useState<
-    "off" | "loading" | "on" | "error"
-  >(isSupabaseConfigured ? "loading" : "off");
+    "off" | "signedout" | "loading" | "on" | "error"
+  >(isSupabaseConfigured ? "signedout" : "off");
+  /* Day 18 — who is signed in with GitHub (null = signed out).
+     Cloud sync only runs while someone is signed in; signed out,
+     HireTrack is the Day 16 localStorage-only app. */
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   /* Pushes stay locked until the first cloud read has finished, so the
      seed/local list can never overwrite the cloud before we have seen it. */
   const [cloudReady, setCloudReady] = useState(false);
@@ -641,13 +650,31 @@ export default function Home() {
     }
   }, [apps, loaded]);
 
-  /* Day 17 — first cloud read, once local data is in.
+  /* Day 18 — track GitHub sign-in state. getCurrentUser covers the
+     stored session on load; onAuthChange covers the login redirect
+     landing back here and sign-outs. */
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    void getCurrentUser().then(setAuthUser);
+    return onAuthChange((user) => {
+      setAuthUser(user);
+      if (!user) {
+        /* Signed out: lock pushes again, keep the local list as-is. */
+        setCloudReady(false);
+        setSyncStatus("signedout");
+      }
+    });
+  }, []);
+
+  /* Day 17/18 — first cloud read, once local data is in AND a user
+     is signed in (RLS only serves that user's own rows).
      Cloud has rows  -> cloud wins (it is the shared copy).
      Cloud is empty  -> first run: upload the local list as-is.
      Cloud fails     -> keep local data, show "Sync error", stay locked
                         so a later edit cannot half-overwrite anything. */
   useEffect(() => {
-    if (!loaded || !isSupabaseConfigured) return;
+    if (!loaded || !isSupabaseConfigured || !authUser) return;
+    setSyncStatus("loading");
     let cancelled = false;
     void (async () => {
       const cloud = await fetchApplications();
@@ -670,7 +697,7 @@ export default function Home() {
         setSyncStatus("on");
         return;
       }
-      const uploaded = await pushApplications(appsRef.current);
+      const uploaded = await pushApplications(appsRef.current, authUser.id);
       if (cancelled) return;
       if (uploaded) {
         setCloudReady(true);
@@ -682,20 +709,20 @@ export default function Home() {
     return () => {
       cancelled = true;
     };
-  }, [loaded]);
+  }, [loaded, authUser]);
 
   /* Day 17 — push later changes to the cloud, debounced so typing in a
      form or tapping checklist boxes sends one request, not twenty.
      localStorage above already saved instantly; this is the slow copy. */
   useEffect(() => {
-    if (!cloudReady) return;
+    if (!cloudReady || !authUser) return;
     const id = window.setTimeout(() => {
-      void pushApplications(appsRef.current).then((ok) =>
+      void pushApplications(appsRef.current, authUser.id).then((ok) =>
         setSyncStatus(ok ? "on" : "error"),
       );
     }, 800);
     return () => window.clearTimeout(id);
-  }, [apps, cloudReady]);
+  }, [apps, cloudReady, authUser]);
 
   /* Close the modal with Escape. */
   useEffect(() => {
@@ -1263,8 +1290,10 @@ export default function Home() {
             title={
               syncStatus === "off"
                 ? "Supabase is not configured: data lives in this browser only"
-                : syncStatus === "loading"
-                  ? "Checking the cloud copy"
+                : syncStatus === "signedout"
+                    ? "Sign in with GitHub to sync across devices"
+                    : syncStatus === "loading"
+                      ? "Checking the cloud copy"
                   : syncStatus === "on"
                     ? "Applications sync to Supabase; localStorage is the offline cache"
                     : "Cloud unreachable: your local data is safe in this browser"
@@ -1273,12 +1302,37 @@ export default function Home() {
             <span className="sync-dot" aria-hidden="true" />
             {syncStatus === "off"
               ? "Cloud sync off"
-              : syncStatus === "loading"
-                ? "Syncing"
-                : syncStatus === "on"
-                  ? "Cloud sync on"
-                  : "Sync error"}
+              : syncStatus === "signedout"
+                ? "Signed out"
+                : syncStatus === "loading"
+                  ? "Syncing"
+                  : syncStatus === "on"
+                    ? "Cloud sync on"
+                    : "Sync error"}
           </span>
+          {/* Day 18 — GitHub login. Only shown when Supabase is
+              configured; without env vars there is nothing to sign
+              in to and the app stays local-only. */}
+          {isSupabaseConfigured &&
+            (authUser ? (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => void signOut()}
+                title={`Signed in as ${authUser.label}. Click to sign out; your local data stays in this browser.`}
+              >
+                {authUser.label} · Sign out
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => void signInWithGitHub()}
+                title="Sign in with GitHub so your applications sync across devices"
+              >
+                Sign in with GitHub
+              </button>
+            ))}
           <button
             type="button"
             className="btn btn-ghost"
@@ -2004,7 +2058,7 @@ export default function Home() {
 
       <footer className="footer">
         {isSupabaseConfigured
-          ? "HireTrack saves to your browser first, then syncs applications to your own Supabase project. No login yet — keep this local until auth lands."
+          ? "HireTrack saves to your browser first. Sign in with GitHub and applications sync to your own Supabase project, visible only to your account."
           : "HireTrack stores everything in your browser (localStorage). No account, no server — your data never leaves this device."}
       </footer>
 
