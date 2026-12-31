@@ -12,10 +12,9 @@
      cloud on start and pushes every later change back up.
      localStorage stays as the offline cache / fallback.
 
-   Security note (read SUPABASE_GUIDE.md): there is no login yet —
-   that is Day 18. Until then the database policies let the anon
-   (public) key read and write the table, so this is for learning
-   and local use, not for a public deploy with real job data.
+   Day 18 adds Supabase Auth (GitHub login). Sync now runs only for a
+   signed-in user, and the database policies (supabase/schema.sql)
+   let each user touch only rows whose user_id is their own id.
    NEVER put the service_role key in this app: it bypasses every
    security rule. Only the anon public key belongs here.
    ------------------------------------------------------------------ */
@@ -60,9 +59,12 @@ export interface SyncApplication {
 /* Postgres columns use snake_case by convention, TypeScript uses
    camelCase. These two small mappers are the only place that knows
    about both spellings — keep them in step with supabase/schema.sql. */
-function toRow(app: SyncApplication) {
+function toRow(app: SyncApplication, userId: string) {
   return {
     id: app.id,
+    /* Day 18 — stamp every row with its owner. The RLS policies reject
+       any row whose user_id is not the signed-in user's id. */
+    user_id: userId,
     company: app.company,
     role: app.role,
     location: app.location,
@@ -125,18 +127,23 @@ export async function fetchApplications(): Promise<SyncApplication[] | null> {
    2. Deletes need a second step: read the ids that are in the cloud,
       then remove any that are no longer in the app.
    This "push the whole list" approach is simple and fine for one
-   person with a small tracker. A multi-user app would sync one row
-   at a time instead (that arrives naturally with auth on Day 18).
+   person with a small tracker. RLS scopes every read and delete to
+   the signed-in user's own rows, so the stale-id sweep below can
+   never see or remove anyone else's data.
    Returns true only when the cloud really matches. */
 export async function pushApplications(
   apps: SyncApplication[],
+  userId: string,
 ): Promise<boolean> {
-  if (!supabase) return false;
+  if (!supabase || !userId) return false;
 
   if (apps.length > 0) {
     const { error } = await supabase
       .from("applications")
-      .upsert(apps.map(toRow), { onConflict: "id" });
+      .upsert(
+        apps.map((app) => toRow(app, userId)),
+        { onConflict: "id" },
+      );
     if (error) return false;
   }
 
@@ -157,4 +164,78 @@ export async function pushApplications(
   }
 
   return true;
+}
+
+/* ------------------------------------------------------------------
+   Day 18 — Supabase Auth helpers (GitHub login).
+
+   How OAuth login works here, in plain words:
+   1. signInWithGitHub() sends the browser to Supabase, which sends
+      it on to GitHub to ask "allow this app?".
+   2. GitHub sends the browser back to this app with a code in the
+      URL; supabase-js exchanges it for a session and stores that
+      session in localStorage, so a refresh keeps you signed in.
+   3. Every database request then carries the user's access token,
+      and Postgres knows auth.uid() — that is what the RLS policies
+      compare user_id against. No password ever touches this app.
+   Setup steps (GitHub OAuth app + Supabase provider) are in
+   AUTH_GUIDE.md. The GitHub client secret goes only into the
+   Supabase dashboard — never into this repo.
+   ------------------------------------------------------------------ */
+
+export interface AuthUser {
+  id: string;
+  /* GitHub username when available, else email, for the header label. */
+  label: string;
+}
+
+function toAuthUser(user: {
+  id: string;
+  email?: string;
+  user_metadata?: Record<string, unknown>;
+}): AuthUser {
+  const meta = user.user_metadata ?? {};
+  const name =
+    (typeof meta.user_name === "string" && meta.user_name) ||
+    (typeof meta.preferred_username === "string" &&
+      meta.preferred_username) ||
+    user.email ||
+    "Signed in";
+  return { id: user.id, label: name };
+}
+
+/* Who is signed in right now (null when signed out / not configured).
+   Reads the stored session; makes no network request of its own. */
+export async function getCurrentUser(): Promise<AuthUser | null> {
+  if (!supabase) return null;
+  const { data } = await supabase.auth.getSession();
+  return data.session ? toAuthUser(data.session.user) : null;
+}
+
+/* Call `listener` whenever sign-in state changes (login redirect
+   landing, sign-out, token refresh). Returns an unsubscribe function. */
+export function onAuthChange(
+  listener: (user: AuthUser | null) => void,
+): () => void {
+  if (!supabase) return () => {};
+  const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+    listener(session ? toAuthUser(session.user) : null);
+  });
+  return () => data.subscription.unsubscribe();
+}
+
+/* Start GitHub login. The browser leaves this page and comes back to
+   the same address once GitHub approves. */
+export async function signInWithGitHub(): Promise<boolean> {
+  if (!supabase) return false;
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: "github",
+    options: { redirectTo: window.location.origin },
+  });
+  return !error;
+}
+
+export async function signOut(): Promise<void> {
+  if (!supabase) return;
+  await supabase.auth.signOut();
 }
